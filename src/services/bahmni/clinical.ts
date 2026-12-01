@@ -81,9 +81,7 @@ export async function getPatientAllergies(patientUuid: string): Promise<Clinical
   return bundle.entry.map((entry) => entry.resource);
 }
 
-export async function getPatientConditionHistory(patientUuid: string): Promise<ClinicalRecord[]> {
-  return await bahmniRequest(`/ws/rest/emrapi/conditionhistory${queryString({ patientUuid })}`, { schema: looseRecords });
-}
+export { getPatientConditionHistory } from "./conditionHistory";
 
 export async function getPatientPrograms(patientUuid: string): Promise<ClinicalRecord[]> {
   return (await bahmniRequest(`/ws/rest/v1/bahmniprogramenrollment${queryString({ patient: patientUuid, v: "full" })}`, { schema: results })).results;
