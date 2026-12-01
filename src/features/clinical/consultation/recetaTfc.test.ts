@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RecetaTablaTfc } from "@lopior2/snre-receta";
-import { conDetalleTfcLocal } from "./recetaTfc";
+import { conDetalleTfcLocal, conTfcEnLinea } from "./recetaTfc";
 
 const piloto = {
   edicionTabla: "edición piloto",
@@ -51,5 +51,31 @@ describe("clasificación TFC del medicamento local", () => {
     await expect(detalle().consultar({ ...medicamento, drug: { uuid: "otro" } })).rejects.toThrow("equivalencia");
     await expect(detalle({ etiqueta: "otra edición" }).consultar(medicamento)).rejects.toThrow("equivalencia");
     await expect(detalle({ comercializado: () => false }).consultar(medicamento)).rejects.toThrow("equivalencia");
+  });
+});
+
+describe("búsqueda TFC en línea", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const edition = "http://snomed.info/sct/1121951000167102/version/20260408";
+  const display = "paracetamol 500 mg comprimido";
+  const localName = "Paracetamol 500 mg";
+  const lookup = vi.fn(async () => null);
+
+  it("reutiliza un mapeo nativo exacto si el nombre TFC encuentra el medicamento", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code: medicamento.code, edition, display })));
+    const buscar = vi.fn(async (query: string) => query === localName ? [medicamento] : []);
+    const servicio = conTfcEnLinea({ catalogo: { buscar }, terminologia: { tabla: async () => null, detalleMedicamento: lookup } }, piloto, localName);
+    await expect(servicio.catalogo?.buscar("paracetamol comprimido")).resolves.toEqual([
+      { ...medicamento, display, version: edition, nivel: "MC" },
+    ]);
+    await expect(servicio.terminologia.detalleMedicamento(medicamento)).resolves.toMatchObject({ condicionVenta: "venta-directa" });
+  });
+
+  it("devuelve el catálogo local si Snowstorm no responde y rechaza el detalle TFC sin verificar", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 502 })));
+    const servicio = conTfcEnLinea({ catalogo: { buscar: async () => [medicamento] },
+      terminologia: { tabla: async () => null, detalleMedicamento: lookup } }, piloto, localName);
+    await expect(servicio.catalogo?.buscar(localName)).resolves.toEqual([medicamento]);
+    await expect(servicio.terminologia.detalleMedicamento(medicamento)).rejects.toThrow("No se pudo verificar");
   });
 });

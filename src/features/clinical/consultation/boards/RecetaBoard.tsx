@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { configurar, crearAnfitrionOpenmrs, crearServicios, UNIDADES_PRESENTACION } from "@lopior2/snre-receta";
 import { hasPrivilege } from "@/services/bahmni/auth";
 import { useConsultation } from "../ConsultationContext";
-import { conDetalleTfcLocal, recetaTfcConfig } from "../recetaTfc";
+import { conDetalleTfcLocal, conTfcEnLinea, recetaTfcConfig } from "../recetaTfc";
 import styles from "./RecetaBoard.module.css";
 
 const RecetaSnre = dynamic(() => import("@lopior2/snre-receta/next").then((module) => module.RecetaSnre), {
@@ -21,6 +21,7 @@ export function RecetaBoard() {
   const patientUuid = context.patientUuid;
   const parameters = context.boards.find((board) => board.slug === "receta")?.extensionParams;
   const tfc = useMemo(() => recetaTfcConfig.safeParse(parameters?.tfcLocal).data, [parameters]);
+  const tfcEnLinea = parameters?.tfcEnLinea === true;
   const config = useMemo(() => ({
     emisionSnre: "nunca",
     emisionSnreAlta: "nunca",
@@ -66,9 +67,11 @@ export function RecetaBoard() {
       },
     };
   }, [client, config, enabled, patientUuid, providerUuid, visitUuid]);
-  const servicios = useMemo(() => anfitrion && tfc
-    ? conDetalleTfcLocal(crearServicios(config, anfitrion), tfc, UNIDADES_PRESENTACION)
-    : undefined, [anfitrion, config, tfc]);
+  const servicios = useMemo(() => {
+    if (!anfitrion || !tfc) return undefined;
+    const local = conDetalleTfcLocal(crearServicios(config, anfitrion), tfc, UNIDADES_PRESENTACION);
+    return tfcEnLinea ? conTfcEnLinea(local, tfc, "Paracetamol 500 mg") : local;
+  }, [anfitrion, config, tfc, tfcEnLinea]);
 
   if (!anfitrion || !hasPrivilege(context.user, "app:clinical:recetaSnreTab")) return null;
   if (context.mode === "historical" || context.mode === "retrospective" || !visitUuid || !providerUuid) {
@@ -80,6 +83,7 @@ export function RecetaBoard() {
   if (isDirty) return <p role="status" className="warning-banner">Guarde los cambios de la consulta antes de registrar la receta.</p>;
   return (
     <section className={styles.receta} aria-label="Receta clínica">
+      {tfcEnLinea && tfc && <p>TFC del 8 de abril de 2026 disponible para el medicamento vinculado del piloto.</p>}
       <RecetaSnre key={`${patientUuid}:${visitUuid}`} config={config} patientUuid={patientUuid} anfitrion={anfitrion} servicios={servicios} />
     </section>
   );

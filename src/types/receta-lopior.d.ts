@@ -23,7 +23,8 @@ declare module "@lopior2/snre-receta" {
   }
   export function configurar(config: RecetaConfig): RecetaConfig;
   export function crearAnfitrionOpenmrs(config: RecetaConfig): RecetaAnfitrion;
-  export type RecetaMedicamento = { code?: string | null; origen?: string; drug?: { uuid?: string } };
+  export type RecetaMedicamento = { code?: string | null; origen?: string; display?: string; version?: string | null;
+    nivel?: string; drug?: { uuid?: string; name?: string } };
   export interface RecetaTablaTfc {
     etiqueta: string;
     nivel(code: string): string | null;
@@ -34,6 +35,7 @@ declare module "@lopior2/snre-receta" {
     unidadPresentacion(code: string): string | null;
   }
   export interface RecetaServicios {
+    catalogo?: { buscar(texto: string, opciones?: { cantidad?: number }): Promise<RecetaMedicamento[]> };
     terminologia: {
       tabla(): Promise<RecetaTablaTfc | null>;
       detalleMedicamento(medicamento: RecetaMedicamento): Promise<unknown>;
