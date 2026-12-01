@@ -27,7 +27,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     url.search = new URLSearchParams(detail
       ? { system: "http://snomed.info/sct", version: edition, code, property: "*", displayLanguage: "es" }
       : { url: `${edition}?fhir_vs=ecl/${eligibility}`, filter: text, count: "1", displayLanguage: "es" }).toString();
-    const response = await fetch(url, { headers: { Accept: "application/fhir+json" }, signal: AbortSignal.timeout(3500), redirect: "error" });
+    const response = await fetch(url, {
+      headers: { Accept: "application/fhir+json", "Accept-Language": "es" },
+      signal: AbortSignal.timeout(3500),
+      redirect: "error",
+    });
     if (!response.ok) return res.status(502).end();
     const result = await response.json();
     if (detail) {
