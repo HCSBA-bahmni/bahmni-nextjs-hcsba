@@ -26,6 +26,9 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [{ source: "/registration/reviews", destination: "/patient-management", permanent: false }];
   },
+  async rewrites() {
+    return recetaEnabled ? [{ source: "/api/receta-tfc", destination: "/receta-tfc-piloto.json" }] : [];
+  },
   async headers() {
     return [{ source: "/(.*)", headers: [
       { key: "Referrer-Policy", value: "same-origin" },

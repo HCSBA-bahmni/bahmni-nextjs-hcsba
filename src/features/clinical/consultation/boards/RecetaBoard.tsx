@@ -25,7 +25,7 @@ export function RecetaBoard() {
     emisionSnre: "nunca",
     emisionSnreAlta: "nunca",
     origenFarmacos: { modo: "catalogo" },
-    terminologia: { tabla: { url: tfc ? "/bahmni/receta-tfc-piloto.json" : null } },
+    terminologia: { tabla: { url: tfc ? "/bahmni/api/receta-tfc" : null } },
     registroBahmni: {
       omodTerminologia: false,
       unidades: parameters?.unidades,
