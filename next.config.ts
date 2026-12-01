@@ -1,11 +1,27 @@
 import type { NextConfig } from "next";
+import { resolve } from "node:path";
+
+const recetaEnabled = process.env.NEXT_PUBLIC_RECETA_ENABLED === "true" || process.env.NEXT_PUBLIC_RECETA_LAB === "true";
+const recetaFallback = "./src/features/clinical/consultation/recetaUnavailable.ts";
 
 const nextConfig: NextConfig = {
   basePath: "/bahmni",
   output: "standalone",
   poweredByHeader: false,
   reactStrictMode: true,
-  turbopack: { root: process.cwd() },
+  transpilePackages: recetaEnabled ? ["@lopior2/snre-receta"] : [],
+  turbopack: { root: process.cwd(), resolveAlias: recetaEnabled ? {} : {
+    "@lopior2/snre-receta": recetaFallback,
+    "@lopior2/snre-receta/next": recetaFallback,
+  } },
+  webpack(config) {
+    if (!recetaEnabled) {
+      const fallback = resolve(recetaFallback);
+      config.resolve.alias["@lopior2/snre-receta$"] = fallback;
+      config.resolve.alias["@lopior2/snre-receta/next$"] = fallback;
+    }
+    return config;
+  },
   experimental: { externalDir: false },
   async redirects() {
     return [{ source: "/registration/reviews", destination: "/patient-management", permanent: false }];

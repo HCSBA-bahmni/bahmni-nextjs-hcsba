@@ -8,6 +8,7 @@ export function boardSlug(extension: AppExtension): ConsultationBoardSlug | unde
   const url = String(extension.url ?? "").replace(/^\/+|\/+$/g, "");
   if (url.startsWith("concept-set-group/")) return "observations";
   if (url === "consultation") return "summary";
+  if (url === "receta-snre" && (process.env.NEXT_PUBLIC_RECETA_ENABLED === "true" || process.env.NEXT_PUBLIC_RECETA_LAB === "true")) return "receta";
   if (["diagnosis", "disposition", "orders", "bacteriology", "treatment"].includes(url)) return url as ConsultationBoardSlug;
   return undefined;
 }

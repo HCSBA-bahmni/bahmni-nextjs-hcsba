@@ -10,10 +10,19 @@ COPY . .
 ARG NEXT_PUBLIC_MPI_ADMISSION_MODE=off
 ARG NEXT_PUBLIC_MPI_ADMISSION_BASE=/openmrs/mpi-admission-gateway
 ARG NEXT_PUBLIC_AUTH_MODE=openmrs
+ARG NEXT_PUBLIC_RECETA_ENABLED=false
+ARG RECETA_PACKAGE_SHA256
 ENV NEXT_PUBLIC_MPI_ADMISSION_MODE=$NEXT_PUBLIC_MPI_ADMISSION_MODE \
     NEXT_PUBLIC_MPI_ADMISSION_BASE=$NEXT_PUBLIC_MPI_ADMISSION_BASE \
-    NEXT_PUBLIC_AUTH_MODE=$NEXT_PUBLIC_AUTH_MODE
+    NEXT_PUBLIC_AUTH_MODE=$NEXT_PUBLIC_AUTH_MODE \
+    NEXT_PUBLIC_RECETA_ENABLED=$NEXT_PUBLIC_RECETA_ENABLED
 ENV NEXT_TELEMETRY_DISABLED=1
+RUN --mount=type=secret,id=receta_package,required=false \
+    if [ "$NEXT_PUBLIC_RECETA_ENABLED" = "true" ]; then \
+      printf '%s  %s\n' "$RECETA_PACKAGE_SHA256" /run/secrets/receta_package | sha256sum -c - && \
+      mkdir -p node_modules/@lopior2/snre-receta && \
+      tar -xzf /run/secrets/receta_package -C node_modules/@lopior2/snre-receta --strip-components=1; \
+    fi
 RUN npm run build
 
 FROM node:24-alpine AS runner

@@ -29,6 +29,7 @@ export const ConsultationBoardRegistry: Record<ConsultationBoardSlug, Consultati
   },
   disposition: { slug: "disposition", disabled: (context) => context.mode === "retrospective", validate: () => ({ valid: true }) },
   summary: { slug: "summary", validate: () => ({ valid: true }) },
+  receta: { slug: "receta", validate: () => ({ valid: true }) },
   orders: {
     slug: "orders", disabled: (context) => context.mode === "retrospective",
     validate(draft) { return draft.orders.some((item) => !item.voided && !item.concept.uuid) ? { valid: false, message: "Todas las órdenes deben tener un concepto." } : { valid: true }; },

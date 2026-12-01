@@ -1,0 +1,88 @@
+.receta :global(.rsnre) {
+  max-width: none;
+  color: var(--hcsba-dark);
+  font-family: inherit;
+  line-height: 1.5;
+}
+
+.receta :global(.rsnre) :is(h2, h3, h4) {
+  color: var(--hcsba-dark);
+}
+
+.receta :global(.rsnre) :global(.rsnre-tarjeta) {
+  padding: clamp(.875rem, 2vw, 1.25rem);
+  border: 1px solid #cbdde2;
+  border-radius: .75rem;
+}
+
+.receta :global(.rsnre) :is(:global(.rsnre-barra), :global(.rsnre-plantilla), :global(.rsnre-texto)) {
+  background: var(--surface);
+  border-radius: .5rem;
+  border-color: var(--hcsba-blue);
+  color: var(--hcsba-dark);
+}
+
+.receta :global(.rsnre) :global(.rsnre-rejilla) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.receta :global(.rsnre) :is(:global(.rsnre-campo), :global(.rsnre-nota)) {
+  font-size: .875rem;
+  color: #48636d;
+}
+
+.receta :global(.rsnre) :is(input:not([type=checkbox]):not([type=radio]), select, textarea) {
+  min-height: 2.75rem;
+  padding: .55rem .7rem;
+  border: 1px solid #74929a;
+  border-radius: .5rem;
+  color: var(--hcsba-dark);
+}
+
+.receta :global(.rsnre) button {
+  min-height: 2.75rem;
+}
+
+.receta :global(.rsnre) button:is(:global(.rsnre-primario), :global(.rsnre-secundario), :global(.rsnre-peligro)) {
+  border-radius: .5rem;
+  font-weight: 600;
+}
+
+.receta :global(.rsnre) button:global(.rsnre-primario):enabled,
+.receta :global(.rsnre) :global(.rsnre-segmentos) button:global(.activa) {
+  background: var(--hcsba-blue);
+  color: #fff;
+}
+
+.receta :global(.rsnre) button:global(.rsnre-peligro) {
+  background: var(--danger);
+}
+
+.receta :global(.rsnre) button:is(:global(.rsnre-secundario), :global(.rsnre-enlace)),
+.receta :global(.rsnre) :global(.rsnre-extras) button {
+  border-color: currentColor;
+  color: var(--hcsba-blue);
+}
+
+.receta :global(.rsnre) button:global(.rsnre-enlace) {
+  border-color: transparent;
+}
+
+.receta :global(.rsnre) :global(.rsnre-pestanas) {
+  flex-wrap: wrap;
+}
+
+.receta :global(.rsnre) :global(.rsnre-pestanas) button:global(.activa) {
+  border-bottom-color: var(--hcsba-blue);
+  color: var(--hcsba-blue);
+}
+
+.receta :global(.rsnre) :is(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--hcsba-blue);
+  outline-offset: 2px;
+}
+
+.receta :global(.rsnre) :global(.rsnre-resultados) li:focus-visible {
+  outline-offset: -2px;
+  background: var(--surface);
+}

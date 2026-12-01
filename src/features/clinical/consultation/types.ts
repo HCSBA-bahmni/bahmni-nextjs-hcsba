@@ -1,7 +1,7 @@
 import type { Form2Definition, Form2Observation, Form2Values } from "@/features/forms/form2";
 import type { BahmniLocation, BahmniProvider, BahmniUser, Visit } from "@/types/bahmni";
 
-export const consultationBoardSlugs = ["observations", "diagnosis", "disposition", "summary", "orders", "bacteriology", "treatment"] as const;
+export const consultationBoardSlugs = ["observations", "diagnosis", "disposition", "summary", "orders", "bacteriology", "treatment", "receta"] as const;
 export type ConsultationBoardSlug = typeof consultationBoardSlugs[number];
 export type ConsultationMode = "active-visit" | "without-visit" | "historical" | "retrospective" | "program";
 
