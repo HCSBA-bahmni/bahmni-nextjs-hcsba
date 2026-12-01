@@ -21,7 +21,8 @@ RUN --mount=type=secret,id=receta_package,required=false \
     if [ "$NEXT_PUBLIC_RECETA_ENABLED" = "true" ]; then \
       printf '%s  %s\n' "$RECETA_PACKAGE_SHA256" /run/secrets/receta_package | sha256sum -c - && \
       mkdir -p node_modules/@lopior2/snre-receta && \
-      tar -xzf /run/secrets/receta_package -C node_modules/@lopior2/snre-receta --strip-components=1; \
+      tar -xzf /run/secrets/receta_package -C node_modules/@lopior2/snre-receta --strip-components=1 && \
+      node scripts/prepare-receta-tfc.mjs; \
     fi
 RUN npm run build
 

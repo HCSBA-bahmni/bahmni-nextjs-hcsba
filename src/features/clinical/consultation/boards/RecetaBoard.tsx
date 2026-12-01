@@ -1,9 +1,10 @@
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { configurar, crearAnfitrionOpenmrs } from "@lopior2/snre-receta";
+import { configurar, crearAnfitrionOpenmrs, crearServicios, UNIDADES_PRESENTACION } from "@lopior2/snre-receta";
 import { hasPrivilege } from "@/services/bahmni/auth";
 import { useConsultation } from "../ConsultationContext";
+import { conDetalleTfcLocal, recetaTfcConfig } from "../recetaTfc";
 import styles from "./RecetaBoard.module.css";
 
 const RecetaSnre = dynamic(() => import("@lopior2/snre-receta/next").then((module) => module.RecetaSnre), {
@@ -19,17 +20,18 @@ export function RecetaBoard() {
   const providerUuid = context.provider?.uuid;
   const patientUuid = context.patientUuid;
   const parameters = context.boards.find((board) => board.slug === "receta")?.extensionParams;
+  const tfc = useMemo(() => recetaTfcConfig.safeParse(parameters?.tfcLocal).data, [parameters]);
   const config = useMemo(() => ({
     emisionSnre: "nunca",
     emisionSnreAlta: "nunca",
     origenFarmacos: { modo: "catalogo" },
-    terminologia: { tabla: { url: null } },
+    terminologia: { tabla: { url: tfc ? "/bahmni/receta-tfc-piloto.json" : null } },
     registroBahmni: {
       omodTerminologia: false,
       unidades: parameters?.unidades,
       unidadDispensacionPorOmision: parameters?.unidadDispensacionPorOmision,
     },
-  }), [parameters]);
+  }), [parameters, tfc]);
   const enabled = process.env.NEXT_PUBLIC_RECETA_ENABLED === "true"
     || (process.env.NEXT_PUBLIC_RECETA_LAB === "true"
       && typeof window !== "undefined" && ["127.0.0.1", "localhost"].includes(window.location.hostname));
@@ -64,6 +66,9 @@ export function RecetaBoard() {
       },
     };
   }, [client, config, enabled, patientUuid, providerUuid, visitUuid]);
+  const servicios = useMemo(() => anfitrion && tfc
+    ? conDetalleTfcLocal(crearServicios(config, anfitrion), tfc, UNIDADES_PRESENTACION)
+    : undefined, [anfitrion, config, tfc]);
 
   if (!anfitrion || !hasPrivilege(context.user, "app:clinical:recetaSnreTab")) return null;
   if (context.mode === "historical" || context.mode === "retrospective" || !visitUuid || !providerUuid) {
@@ -75,7 +80,7 @@ export function RecetaBoard() {
   if (isDirty) return <p role="status" className="warning-banner">Guarde los cambios de la consulta antes de registrar la receta.</p>;
   return (
     <section className={styles.receta} aria-label="Receta clínica">
-      <RecetaSnre key={`${patientUuid}:${visitUuid}`} config={config} patientUuid={patientUuid} anfitrion={anfitrion} />
+      <RecetaSnre key={`${patientUuid}:${visitUuid}`} config={config} patientUuid={patientUuid} anfitrion={anfitrion} servicios={servicios} />
     </section>
   );
 }

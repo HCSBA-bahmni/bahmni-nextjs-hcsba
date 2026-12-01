@@ -23,10 +23,28 @@ declare module "@lopior2/snre-receta" {
   }
   export function configurar(config: RecetaConfig): RecetaConfig;
   export function crearAnfitrionOpenmrs(config: RecetaConfig): RecetaAnfitrion;
+  export type RecetaMedicamento = { code?: string | null; origen?: string; drug?: { uuid?: string } };
+  export interface RecetaTablaTfc {
+    etiqueta: string;
+    nivel(code: string): string | null;
+    condicionDeVenta(code: string): string | null;
+    prescribibleComoMc(code: string): boolean;
+    comercializado(code: string): boolean;
+    forma(code: string): string | null;
+    unidadPresentacion(code: string): string | null;
+  }
+  export interface RecetaServicios {
+    terminologia: {
+      tabla(): Promise<RecetaTablaTfc | null>;
+      detalleMedicamento(medicamento: RecetaMedicamento): Promise<unknown>;
+    };
+  }
+  export const UNIDADES_PRESENTACION: Record<string, [string, string] | undefined>;
+  export function crearServicios(config: RecetaConfig, anfitrion: RecetaAnfitrion): RecetaServicios;
 }
 
 declare module "@lopior2/snre-receta/next" {
   import type { ComponentType } from "react";
-  import type { RecetaAnfitrion, RecetaConfig } from "@lopior2/snre-receta";
-  export const RecetaSnre: ComponentType<{ config: RecetaConfig; patientUuid: string; anfitrion: RecetaAnfitrion }>;
+  import type { RecetaAnfitrion, RecetaConfig, RecetaServicios } from "@lopior2/snre-receta";
+  export const RecetaSnre: ComponentType<{ config: RecetaConfig; patientUuid: string; anfitrion: RecetaAnfitrion; servicios?: RecetaServicios }>;
 }

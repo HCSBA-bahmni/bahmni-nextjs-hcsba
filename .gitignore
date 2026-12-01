@@ -1,6 +1,7 @@
 node_modules/
 # Generated from the exact pinned pdfjs-dist package before dev/build.
 /public/vendor/pdfjs/
+/public/receta-tfc-piloto.json
 .next/
 coverage/
 playwright-report/
