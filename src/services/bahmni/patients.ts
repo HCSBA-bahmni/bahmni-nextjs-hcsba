@@ -122,7 +122,24 @@ export function isPatientImageDataUrl(image?: string): image is string {
 export async function savePatient(values: PatientFormValues, jumpAccepted = false): Promise<Record<string, unknown>> {
   const payload = toPatientProfilePayload(values);
   const path = values.uuid ? `/ws/rest/v1/bahmnicore/patientprofile/${encodeURIComponent(values.uuid)}` : "/ws/rest/v1/bahmnicore/patientprofile";
-  return bahmniRequest(path, { method: "POST", headers: { "Jump-Accepted": String(jumpAccepted) }, body: JSON.stringify(values.uuid ? withPatientUuid(payload, values.uuid) : payload) });
+  let saved: Record<string, unknown>;
+  try {
+    saved = await bahmniRequest<Record<string, unknown>>(path, { method: "POST", headers: { "Jump-Accepted": String(jumpAccepted) }, body: JSON.stringify(values.uuid ? withPatientUuid(payload, values.uuid) : payload) });
+  } catch (error) {
+    // Native response conversion can fail even with HTTP 400. Without a
+    // structured response, the status alone cannot confirm a failed write.
+    if (error instanceof BahmniApiError && (typeof error.payload !== "object" || error.payload === null)) {
+      throw new BahmniApiError(502, "OpenMRS no confirmó el guardado. Busque la ficha y compruebe sus datos antes de intentar guardar otra vez.", { code: "PATIENT_SAVE_NOT_CONFIRMED", upstreamStatus: error.status });
+    }
+    throw error;
+  }
+  const uuid = saved.uuid ?? (saved.patient as { uuid?: unknown } | undefined)?.uuid;
+  // Bahmni Core may serialize an exception with HTTP 200. Do not proceed to metadata,
+  // MPI or the clinical workflow without a confirmed patient identity.
+  if (typeof uuid !== "string" || !uuid || (values.uuid && uuid !== values.uuid)) {
+    throw new BahmniApiError(502, "OpenMRS no confirmó el guardado. Vuelva a consultar esta ficha y verifique sus datos antes de intentar guardar otra vez.", { code: "PATIENT_SAVE_NOT_CONFIRMED" });
+  }
+  return saved;
 }
 
 export async function generateIdentifier(identifierSourceName?: string): Promise<string> {

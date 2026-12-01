@@ -178,6 +178,7 @@ export function TreatmentBoard() {
     if (!editor.frequency) { setEditorError("Seleccione la frecuencia."); return; }
     if (!editor.effectiveStartDate) { setEditorError("Ingrese la fecha de inicio."); return; }
     if (!editor.duration || editor.duration < 1 || !editor.durationUnits) { setEditorError("Ingrese una duración válida y su unidad."); return; }
+    if (!catalog.durationUnits.includes(editor.durationUnits)) { setEditorError("Seleccione una unidad de duración disponible en el catálogo."); return; }
     const editorKey = (editor.drug?.uuid || editor.drugNonCoded || editor.drugName || "").trim().toLocaleLowerCase();
     const pendingConflict = draft.drugOrders.find((order) => order.clientId !== editor.clientId && order.action !== "DISCONTINUE" && (order.drug?.uuid || order.drugNonCoded || order.drugName || "").trim().toLocaleLowerCase() === editorKey);
     const activeConflict = (activeOrders.data ?? []).find((order) => {

@@ -1,3 +1,4 @@
+import { PatientDeceasedBanner } from "@/features/clinical/PatientDeceasedNotice";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { Button } from "primereact/button";
@@ -10,6 +11,7 @@ export function AppShell({ children, title, mainClassName }: { children: ReactNo
   const { user, location, quickLogoutComboKey, signOut } = useAuth();
   const keycloakAuth = isKeycloakAuth();
   const router = useRouter();
+  const patientUuid = router.pathname.includes("[patientUuid]") && typeof router.query.patientUuid === "string" ? router.query.patientUuid : undefined;
   const isActive = (href: string) => router.pathname === href || router.pathname.startsWith(`${href}/`);
 
   useEffect(() => {
@@ -46,6 +48,7 @@ export function AppShell({ children, title, mainClassName }: { children: ReactNo
     </header>
     <main className={`page-container${mainClassName ? ` ${mainClassName}` : ""}`}>
       {title && <header className="app-page-heading"><span className="clinical-eyebrow">HCSBA</span><h1>{title}</h1></header>}
+      {patientUuid && <PatientDeceasedBanner patientUuid={patientUuid} />}
       {children}
     </main>
   </div>;

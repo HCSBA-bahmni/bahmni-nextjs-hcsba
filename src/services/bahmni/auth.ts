@@ -1,4 +1,5 @@
 import Cookies from "js-cookie";
+import { setDocumentLanguage } from "@/i18n/documentLanguage";
 import { z } from "zod";
 import { locationSchema, providerSchema, sessionSchema, userSchema, type BahmniLocation, type BahmniProvider, type BahmniSession, type BahmniUser } from "@/types/bahmni";
 import { abortPendingBahmniRequests as abortPendingRequests, BahmniApiError, bahmniRequest, bahmniRequestWithResponse, basicAuthorization, queryString } from "./http";
@@ -83,6 +84,7 @@ export function clearRootSessionCookie(): void {
 export function persistLocale(locale: string): void {
   Cookies.set(LOCALE_COOKIE, locale, { path: "/", sameSite: "lax", expires: 7 });
   if (typeof window !== "undefined") window.localStorage.setItem("NG_TRANSLATE_LANG_KEY", locale);
+  setDocumentLanguage(locale);
 }
 
 export function getPersistedLocale(fallback = "es"): string {
@@ -143,7 +145,7 @@ export function getPersistedUsername(): string | null {
 export async function getCurrentUser(username?: string): Promise<BahmniUser> {
   const response = await bahmniRequest(`/ws/rest/v1/user${queryString({
     username,
-    v: "custom:(username,uuid,person:(uuid,),privileges:(uuid,name,retired),roles:(uuid,name,retired),userProperties)",
+    v: "custom:(username,uuid,person:(uuid),privileges:(uuid,name,retired),roles:(uuid,name,retired),userProperties)",
   })}`, { schema: resourceList(userSchema), cache: "no-store" });
   const user = response.results[0];
   if (!user) throw new Error("OpenMRS no devolvió el usuario autenticado");
@@ -243,8 +245,8 @@ export async function loadAuthenticatedContext(current: BahmniSession, options: 
   return { session, user: savedUser, provider, loginLocations, location, restoredLocation };
 }
 
-async function getGlobalProperty(property: string): Promise<string> {
-  const value = await bahmniRequest<unknown>(`/ws/rest/v1/bahmnicore/sql/globalproperty${queryString({ property })}`);
+async function getGlobalProperty(property: string, options?: { skipUnauthorizedEvent?: boolean }): Promise<string> {
+  const value = await bahmniRequest<unknown>(`/ws/rest/v1/bahmnicore/sql/globalproperty${queryString({ property })}`, options);
   return typeof value === "string" ? value : String(value ?? "");
 }
 
@@ -267,7 +269,7 @@ export async function getQuickLogoutComboKey(): Promise<string> {
 }
 
 export async function getAllowedLocaleCodes(): Promise<string[]> {
-  const value = await getGlobalProperty("locale.allowed.list").catch(() => "");
+  const value = await getGlobalProperty("locale.allowed.list", { skipUnauthorizedEvent: true }).catch(() => "");
   return value.split(",").map((locale) => locale.trim()).filter(Boolean);
 }
 

@@ -67,6 +67,7 @@ export function PabellonHistoryControl({ context, section, reportState, autoRequ
   let items: PabellonItem[] = []; let contractError: unknown;
   try { items = mergePabellonPages(query.data?.pages ?? [], source); } catch (error) { contractError = error; }
   const error = query.error ?? contractError;
+  const missingPersonas = error instanceof PabellonReadError && error.code === "PERSONAS_NOT_FOUND";
   const groups = groupPabellonVisits(items, context.visits ?? [], context.visit);
   const { hasNextPage, isFetching, fetchNextPage } = query;
   // Complete the paginated read in sequence: an older request may have been
@@ -80,12 +81,16 @@ export function PabellonHistoryControl({ context, section, reportState, autoRequ
   const newbornItem = items.find((item) => newbornSelection === viewKey + ":" + item.id);
   const refresh = () => { setSelected(null); setProtocolSelection(null); setNewbornSelection(null); void query.refetch({ cancelRefetch: false }); };
   if (!enabled) return <p role="status">Integración no configurada. Este control requiere activación explícita de su ambiente.</p>;
-  if (query.isPending) return <><PabellonRequestLauncher key={viewKey} context={context} source={source} onCreated={() => { void query.refetch({ cancelRefetch: false }); }} /><p role="status"><i className="pi pi-spin pi-spinner" aria-hidden="true" /> Cargando historial de Pabellón…</p></>;
-  if (error) return <><PabellonRequestLauncher key={viewKey} context={context} source={source} onCreated={() => { void query.refetch({ cancelRefetch: false }); }} /><div role="alert" className="error-banner"><p>{error instanceof PabellonReadError ? error.message : "No fue posible consultar Pabellón."}</p><Button label="Reintentar" icon="pi pi-refresh" loading={query.isFetching} disabled={query.isFetching} onClick={refresh} /></div></>;
+  const historyReady = !query.isPending && !error;
   return <div>
-    <p role="note" className="warning-banner">{source === DEV_PABELLON_SOURCE ? "Pabellón DEV: entorno de desarrollo. No utilizar para atención clínica." : "Entorno QA: solo datos sintéticos. No utilizar para atención clínica."}</p>
-    <p>Datos de la solicitud desde su snapshot. Las capturas sin seguimiento operativo no acreditan el estado actual.</p>
-    <PabellonRequestLauncher autoOpen={autoRequest} key={viewKey} context={context} source={source} onCreated={() => { void query.refetch({ cancelRefetch: false }); }} />
+    {historyReady && <>
+      <p role="note" className="warning-banner">{source === DEV_PABELLON_SOURCE ? "Pabellón DEV: entorno de desarrollo. No utilizar para atención clínica." : "Entorno QA: solo datos sintéticos. No utilizar para atención clínica."}</p>
+      <p>Datos de la solicitud desde su snapshot. Las capturas sin seguimiento operativo no acreditan el estado actual.</p>
+    </>}
+    <PabellonRequestLauncher autoOpen={autoRequest && (historyReady || missingPersonas)} key={viewKey} context={context} source={source} onCreated={() => { void query.refetch({ cancelRefetch: false }); }} />
+    {query.isPending && <p role="status"><i className="pi pi-spin pi-spinner" aria-hidden="true" /> Cargando historial de Pabellón…</p>}
+    {error ? <div role={missingPersonas ? "status" : "alert"} className={missingPersonas ? "warning-banner" : "error-banner"}><p>{error instanceof PabellonReadError ? error.message : "No fue posible consultar Pabellón."}</p><Button label={missingPersonas ? "Actualizar consulta" : "Reintentar"} icon="pi pi-refresh" loading={query.isFetching} disabled={query.isFetching} onClick={refresh} /></div> : null}
+    {historyReady && <>
     <Button label="Actualizar" icon="pi pi-refresh" loading={query.isFetching} disabled={query.isFetching} onClick={refresh} />
     {query.hasNextPage && <p role="status"><i className="pi pi-spin pi-spinner" aria-hidden="true" /> Cargando el resto del historial para completar los grupos de visitas…</p>}
     {!items.length ? <p>Sin solicitudes registradas para el paciente vinculado.</p> : <div className={styles.visitGroups}>{groups.map(group => <details key={viewKey + ":" + group.key} className={styles.visitGroup} open={group.current || groups.length === 1}>
@@ -99,5 +104,6 @@ export function PabellonHistoryControl({ context, section, reportState, autoRequ
     <Dialog draggable={false} modal blockScroll maximizable className={styles.dialog} visible={Boolean(detail && !query.isFetching)} header={"Solicitud " + (detail?.request?.requestNumber ?? "")} onHide={() => setSelected(null)} style={{ width: "min(1500px, 96vw)", maxHeight: "94dvh" }}>{detail && <RequestDetail item={detail} />}</Dialog>
     {newbornItem && !query.isFetching && <PabellonNewbornsDialog key={viewKey + ":" + newbornItem.id} item={newbornItem} onHide={() => setNewbornSelection(null)} />}
     {protocolItem && <PabellonProtocolsDialog key={viewKey + ":" + protocolItem.id} source={source} actorUuid={actorUuid} patientUuid={patientUuid} surgeryId={protocolItem.id} onHide={() => setProtocolSelection(null)} />}
+    </>}
   </div>;
 }

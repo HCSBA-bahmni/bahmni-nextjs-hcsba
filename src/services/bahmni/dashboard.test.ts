@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { discardGesNotification, getAppointments, getDashboardDrugOrders, getDashboardOrders, getDiseaseSummaryData, getDispositions, getDrugOrderDetails, getEncountersForEncounterType, getIpdVisitMedications, getObservationEncounterUuid, getObservationFlowSheet, getObservationsByConceptUuid, getPrescribedAndActiveDrugOrders, sendPatientEmail } from "./dashboard";
+import { discardGesNotification, getAppointments, getBacteriologyResults, getDashboardDrugOrders, getDashboardOrders, getDiseaseSummaryData, getDispositions, getDrugOrderDetails, getEncountersForEncounterType, getIpdVisitMedications, getObservationEncounterUuid, getObservationFlowSheet, getObservationsByConceptUuid, getPrescribedAndActiveDrugOrders, sendPatientEmail } from "./dashboard";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("dashboard legacy contracts", () => {
+  it("uses the native specimen resource for patient and program bacteriology", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response('{"results":[]}', { headers: { "content-type": "application/json" } })));
+    vi.stubGlobal("fetch", fetchMock);
+    await getBacteriologyResults({ patientUuid: "patient" });
+    await getBacteriologyResults({ patientUuid: "patient", patientProgramUuid: "enrollment" });
+    const urls = fetchMock.mock.calls.map(([url]) => new URL(String(url), "https://hcsba.local"));
+    expect(urls.map((url) => url.pathname)).toEqual(["/openmrs/ws/rest/v1/specimen", "/openmrs/ws/rest/v1/specimen"]);
+    expect(urls[0]!.searchParams.get("patientUuid")).toBe("patient");
+    expect(urls[1]!.searchParams.get("s")).toBe("byPatientProgram");
+    expect(urls[1]!.searchParams.get("patientProgramUuid")).toBe("enrollment");
+  });
   it("uses visitWithLocale when a visit is selected", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("[]", { status: 200, headers: { "content-type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);

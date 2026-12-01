@@ -3,6 +3,17 @@ import { DateTime } from "luxon";
 import { estimatedBirthDate, toPatientProfilePayload } from "./mappers";
 
 describe("patientprofile mapper", () => {
+  it("sends IDGen prefixes only with their source, including a new manually supplied NIP", () => {
+    const result = toPatientProfilePayload({ givenName: "QA", familyName: "MPI", gender: "F", attributes: {}, relationships: [], identifierSourceUuid: "auto-source", identifierPrefix: "HCSBA", identifierTypeUuid: "clinical", additionalIdentifiers: [{ identifier: "990617099", identifierTypeUuid: "nip", identifierPrefix: "" }] });
+    const wire = JSON.parse(JSON.stringify(result));
+    expect(wire.patient.identifiers[0]).toMatchObject({ identifierSourceUuid: "auto-source", identifierPrefix: "HCSBA" });
+    expect(wire.patient.identifiers[1]).not.toHaveProperty("identifierPrefix");
+    expect(wire.patient.identifiers[1]).not.toHaveProperty("identifierSourceUuid");
+  });
+  it("omits an empty optional passport even when a manual source is preselected", () => {
+    const result = toPatientProfilePayload({ givenName: "QA", familyName: "MPI", gender: "F", attributes: {}, relationships: [], additionalIdentifiers: [{ identifierTypeUuid: "passport", identifierSourceUuid: "manual-passport", identifierPrefix: "", identifier: "" }] });
+    expect(result.patient.identifiers).toEqual([]);
+  });
   it("uses the Bahmni patient/person envelope", () => {
     const result = toPatientProfilePayload({ givenName: "Ana", familyName: "Pérez", familyName2: "Soto", gender: "F", birthDate: "1990-01-02", identifier: "123", identifierTypeUuid: "type", locationUuid: "loc", phoneNumber: "555", attributes: { "social-uuid": "Anita", "phone-uuid": "555" }, relationships: [] });
     expect(result.patient.identifiers).toEqual([{ identifier: "123", identifierType: "type", location: "loc", preferred: true, voided: false }]);

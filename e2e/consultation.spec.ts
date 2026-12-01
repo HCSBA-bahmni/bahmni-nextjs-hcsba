@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/openmrs/ws/rest/v1/location**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "login-location", display: "OPD-1" }] }) }));
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/consolidations/redirect?*", (route) => route.fulfill({ json: {} }));
 });
 
 const boards = {
@@ -21,6 +22,7 @@ const observationForms = {
 
 test("consultation renders configured boards and saves the unified legacy encounter contract", async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.setFixedTime(new Date("2026-08-06T12:00:00Z"));
   let encounterPayload: Record<string, unknown> | undefined;
   let persistedEncounter: Record<string, unknown> | undefined;
   let encounterSaveCount = 0;
@@ -72,6 +74,7 @@ test("consultation renders configured boards and saves the unified legacy encoun
   ]) }));
   await page.route("**/openmrs/ws/rest/v1/concept**", (route) => {
     const name = new URL(route.request().url()).searchParams.get("name") ?? "Concept";
+    if (name === "Disposition") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "disposition", answers: [{ uuid: "admit", name: { name: "Admit Patient" }, mappings: [{ display: "org.openmrs.module.emrapi: ADMIT" }] }] }] }) });
     if (name === "BACTERIOLOGY CONCEPT SET") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{
       uuid: "bacteriology-set", name: { name: "BACTERIOLOGY CONCEPT SET" }, setMembers: [
         { uuid: "sample-source", name: { name: "Specimen Sample Source" }, answers: [
@@ -141,10 +144,13 @@ test("consultation renders configured boards and saves the unified legacy encoun
         { type: "obsControl", id: 27, label: { value: "Chief complaint (text)" }, concept: { uuid: "free", name: "Chief complaint (text)", datatype: "Text" } },
         { type: "obsControl", id: 28, label: { value: "Units" }, concept: { uuid: "units", name: "Units", datatype: "Coded", answers: [{ uuid: "hours", displayString: "Hours" }, { uuid: "days", displayString: "Days" }, { uuid: "weeks", displayString: "Weeks" }] } },
       ] },
+      { type: "obsControl", id: 90, label: "Aislamiento dinámico", properties: { dropDown: true, url: "http://snomed.info/sct/449081005?fhir_vs=ecl/%3C409583003" }, concept: { uuid: "isolation", name: "Isolation", datatype: "Coded", answers: [] } },
+      { type: "obsControl", id: 91, label: "Diagnóstico dinámico", properties: { autoComplete: true, url: "http://snomed.info/sct/449081005?fhir_vs=ecl/%3C%3C404684003" }, concept: { uuid: "dynamic-diagnosis", name: "Coded Diagnosis", datatype: "Coded", answers: [] } },
     ] } : { name: "Vitals", uuid: "vitals-form", controls: [{ type: "obsControl", id: 1, label: { value: "Pulse" }, concept: { uuid: "pulse", name: "Pulse", datatype: "Numeric", description: { value: "Frecuencia del pulso medida con oxímetro periférico." } } }] };
     return route.fulfill({ contentType: "application/json", body: JSON.stringify({ resources: [{ value: JSON.stringify(definition) }] }) });
   });
   await page.route("**/openmrs/ws/rest/v1/bahmniie/form/translations**", (route) => route.fulfill({ contentType: "application/json", body: "{}" }));
+  await page.route("**/openmrs/ws/rest/v1/terminologyServices/getObservationValueSet**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify([{ conceptSystem: "http://snomed.info/sct", conceptUuid: "195967001", conceptName: "asma" }]) }));
   await page.route("**/openmrs/ws/rest/v1/bahmnicore/bahmniencounter", async (route) => {
     encounterSaveCount += 1;
     encounterPayload = route.request().postDataJSON() as Record<string, unknown>;
@@ -182,6 +188,8 @@ test("consultation renders configured boards and saves the unified legacy encoun
       }];
     });
     persistedEncounter = { ...encounterPayload, encounterUuid: "encounter-1", ...(extensions ? { extensions: { ...extensions, mdrtbSpecimen: specimens ?? [] } } : {}) };
+    const disposition = persistedEncounter.disposition as { additionalObs?: Array<Record<string, unknown>> } | undefined;
+    disposition?.additionalObs?.forEach((note) => { if (!note.uuid && note.value) note.uuid = "disposition-note-obs"; });
     await route.fulfill({ contentType: "application/json", body: JSON.stringify({ encounterUuid: "encounter-1" }) });
   });
   await page.route("**/openmrs/ws/rest/v1/bahmnicore/bahmniencounter/encounter-1**", async (route) => {
@@ -208,6 +216,7 @@ test("consultation renders configured boards and saves the unified legacy encoun
   const accessibility = await new AxeBuilder({ page }).include("main").analyze();
   expect(accessibility.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
   await boardNavigation.getByRole("button", { name: "Diagnóstico" }).click();
+  await expect(page.getByRole("button", { name: "Primario" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Primario" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Secundario" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirmado" })).toHaveAttribute("aria-pressed", "true");
@@ -318,7 +327,8 @@ test("consultation renders configured boards and saves the unified legacy encoun
   await boardNavigation.getByRole("button", { name: "Tratamiento" }).click();
   await page.getByRole("button", { name: "Continuar sin guardar" }).click();
   await expect(page.getByRole("heading", { name: /Ordenar medicamento/ })).toBeVisible();
-  await page.locator("#medication-name").fill("parac");
+  await expect(page.getByRole("dialog", { name: "Cambios sin guardar" })).toBeHidden();
+  await page.locator("#medication-name").pressSequentially("parac");
   const medicationResult = page.getByRole("option", { name: "Paracetamol 650 mg (Tablet)" });
   await expect(medicationResult).toBeVisible();
   await medicationResult.click();
@@ -352,7 +362,7 @@ test("consultation renders configured boards and saves the unified legacy encoun
     drug: { uuid: "paracetamol-650", name: "Paracetamol 650 mg" },
     duration: 10,
     durationUnits: "Days",
-    scheduledDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    scheduledDate: null,
     dosingInstructions: expect.objectContaining({ asNeeded: false, quantity: 99, quantityUnits: "Tablet" }),
   });
   expect(savedDrugOrder).not.toHaveProperty("concept");
@@ -429,6 +439,33 @@ test("consultation renders configured boards and saves the unified legacy encoun
   expect(encounterPayload).toHaveProperty("extensions.mdrtbSpecimen.0.report.results.voided", true);
   expect(encounterPayload).not.toHaveProperty("extensions.mdrtbSpecimen.0.sample.additionalAttributes.value");
   await expect(page.getByRole("heading", { name: "Muestras guardadas" })).toHaveCount(0);
+  await boardNavigation.getByRole("button", { name: "Disposición", exact: true }).click();
+  await page.locator(".p-dropdown").filter({ has: page.locator("#disposition-action") }).click();
+  await page.getByRole("option", { name: "Admit Patient", exact: true }).click();
+  await page.getByLabel("Nota de disposición", { exact: true }).fill("Synthetic admission with notes");
+  await page.locator(".consultation-patient-header").getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect.poll(() => encounterSaveCount).toBe(7);
+  expect(encounterPayload).toHaveProperty("disposition.additionalObs.0.concept", { uuid: "Disposition-Note-uuid" });
+  await page.getByLabel("Nota de disposición", { exact: true }).fill("");
+  await page.locator(".consultation-patient-header").getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect.poll(() => encounterSaveCount).toBe(8);
+  expect(encounterPayload).toHaveProperty("disposition.additionalObs.0.uuid", "disposition-note-obs");
+  expect(encounterPayload).toHaveProperty("disposition.additionalObs.0.voided", true);
+  await boardNavigation.getByRole("button", { name: "Observaciones", exact: true }).click();
+  await page.getByRole("navigation", { name: "Formularios abiertos" }).getByRole("button", { name: /^History and Examination/ }).click();
+  await page.getByRole("button", { name: "Abrir Aislamiento dinámico", exact: true }).click();
+  await page.locator(".p-dropdown-panel").getByRole("option", { name: "asma", exact: true }).click();
+  await page.getByRole("combobox", { name: "Diagnóstico dinámico", exact: true }).fill("asm");
+  await page.locator(".p-autocomplete-panel").getByRole("option", { name: "asma", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Diagnóstico dinámico", exact: true })).toHaveValue("asma");
+  await page.getByRole("combobox", { name: "Diagnóstico dinámico", exact: true }).press("Tab");
+  await expect(page.getByRole("combobox", { name: "Diagnóstico dinámico", exact: true })).toHaveValue("asma");
+  await page.locator(".consultation-patient-header").getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect.poll(() => encounterSaveCount).toBe(9);
+  expect(encounterPayload?.observations).toEqual(expect.arrayContaining([
+    expect.objectContaining({ concept: { uuid: "isolation", name: "Isolation" }, value: { uuid: "http://snomed.info/sct/195967001", name: "asma", codedAnswer: { uuid: "http://snomed.info/sct/195967001" } } }),
+    expect.objectContaining({ concept: { uuid: "dynamic-diagnosis", name: "Coded Diagnosis" }, value: { uuid: "http://snomed.info/sct/195967001", name: "asma", codedAnswer: { uuid: "http://snomed.info/sct/195967001" } } }),
+  ]));
   await boardNavigation.getByRole("button", { name: "Tratamiento" }).click();
   await page.locator(".medication-history-row").filter({ hasText: "Amoxicillin 500 mg" }).getByRole("button", { name: "Rellenar", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Órdenes seleccionadas" })).toBeVisible();

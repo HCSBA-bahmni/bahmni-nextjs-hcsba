@@ -32,7 +32,7 @@ test("dashboard de Administración usa el shell Next sin alterar destinos existe
   await mockAuthenticatedAdmin(page);
   await page.goto("/bahmni/admin/#/dashboard");
 
-  await expect(page.getByRole("heading", { name: "Administración", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Administración", level: 2 })).toBeVisible();
   const tools = page.getByRole("navigation", { name: "Herramientas de Administración" });
   await expect(tools.getByRole("link")).toHaveCount(5);
   await expect(tools.getByRole("link", { name: /Registro de auditoría/ })).toHaveAttribute("href", "/bahmni/admin/audit-log");

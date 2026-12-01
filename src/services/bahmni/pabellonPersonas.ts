@@ -7,8 +7,8 @@ const record = z.object({
   birthDate: z.iso.date(), sexCode: text(10), telephone: text(20), address: text(255), addressNumber: text(20),
   communeCode: text(10), insuranceCode: text(10), insuranceSegment: text(1),
   comgesMatch: z.boolean().optional(),
-  identificationKinds: z.array(z.enum(["run", "passport", "foreign-id", "ficha"])).max(4).refine(values => new Set(values).size === values.length).optional(),
-  identification: z.object({ kind: z.enum(["run", "passport", "foreign-id", "ficha"]), system: text(256).refine(v => !!v), value: text(64).refine(v => !!v), issuer: z.string().regex(/^(?:[0-9]{3})?$/) }).strict().optional(),
+  identificationKinds: z.array(z.enum(["run", "nip", "passport", "foreign-id", "ficha"])).max(5).refine(values => new Set(values).size === values.length).optional(),
+  identification: z.object({ kind: z.enum(["run", "nip", "passport", "foreign-id", "ficha"]), system: text(256).refine(v => !!v), value: text(64).refine(v => !!v), issuer: z.string().regex(/^(?:[0-9]{3})?$/) }).strict().optional(),
 }).strict();
 const response = z.object({ record, digest: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 export type PabellonPersonasPrefill = z.infer<typeof response>;
@@ -22,7 +22,7 @@ export function validatePersonasPrefill(raw: unknown): PabellonPersonasPrefill {
   if (!parsed.success) throw new PabellonPersonasError("SOURCE_CONTRACT_MISMATCH");
   return parsed.data;
 }
-export async function getPabellonPersonasPrefill(patientUuid: string, signal?: AbortSignal, identificationKind: "" | "run" | "passport" | "foreign-id" | "ficha" = "") {
+export async function getPabellonPersonasPrefill(patientUuid: string, signal?: AbortSignal, identificationKind: "" | "run" | "nip" | "passport" | "foreign-id" | "ficha" = "") {
   if (!z.uuid().safeParse(patientUuid).success) throw new PabellonPersonasError("PATIENT_CONTEXT_MISMATCH");
   try {
     const query = identificationKind ? "?identification=" + encodeURIComponent(identificationKind) : "";

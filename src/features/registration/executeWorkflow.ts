@@ -2,6 +2,7 @@ import type { NextRouter } from "next/router";
 import { resolveExtensionUrl } from "@/config-compat/legacyRoutes";
 import { audit } from "@/services/bahmni/audit";
 import { startVisit } from "@/services/bahmni/visits";
+import { getPatientCarePolicy, emergencyVisitAuthorization } from "@/services/bahmni/carePolicy";
 import { formatRegistrationDestination, isNextRegistrationDestination, toNextRegistrationRoute, type RegistrationSubmitIntent } from "./workflow";
 
 async function navigate(destination: string, router: NextRouter): Promise<void> {
@@ -32,7 +33,9 @@ export async function executeRegistrationWorkflow(intent: RegistrationSubmitInte
     return;
   }
   if (!visitLocationUuid) throw new Error("La ubicación actual no está asociada a una ubicación de visita.");
-  const visit = await startVisit(patientUuid, intent.visitTypeUuid, visitLocationUuid);
+  const policy = await getPatientCarePolicy(patientUuid);
+  const emergency = emergencyVisitAuthorization(policy, intent.visitTypeUuid, intent.deceasedEmergencyReason);
+  const visit = await startVisit(patientUuid, intent.visitTypeUuid, visitLocationUuid, emergency);
   void audit("OPEN_VISIT", JSON.stringify({ visitUuid: visit.uuid, visitType: intent.visitTypeName }), patientUuid, "MODULE_LABEL_REGISTRATION_KEY");
   if (intent.forwardUrl) {
     await navigate(formatRegistrationDestination(intent.forwardUrl, patientUuid, visit.uuid), router);

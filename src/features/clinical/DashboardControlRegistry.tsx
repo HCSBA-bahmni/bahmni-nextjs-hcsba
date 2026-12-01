@@ -271,7 +271,7 @@ function ProgramDashboardControl(props: DashboardControlProps) {
 }
 
 function ProgramHeaderAction({ context }: Pick<DashboardControlProps, "section" | "context">) {
-  return <a className="p-button p-component p-button-text p-button-rounded" aria-label="Abrir gestión de programas" href={`/bahmni/clinical/index.html#/default/patient/${encodeURIComponent(context.patient.uuid)}/consultationContext`}><i className="pi pi-external-link" /></a>;
+  return <a className="p-button p-component p-button-text p-button-rounded" aria-label="Abrir gestión de programas" href={`/bahmni/clinical/programs/patient/${encodeURIComponent(context.patient.uuid)}`}><i className="pi pi-external-link" /></a>;
 }
 
 function observationDate(item: ClinicalRecord): number {

@@ -62,17 +62,19 @@ function ConsultationForm({ config, published, sectionDisplay }: { config: Consu
   const effectiveDefinition = useMemo(() => definitionQuery.data ? applyConceptSetUiConfig(definitionQuery.data, context.appConfig.conceptSetUI) : undefined, [context.appConfig.conceptSetUI, definitionQuery.data]);
   const observations = useMemo(() => Array.isArray(draft.rawEncounter?.observations) ? draft.rawEncounter.observations : [], [draft.rawEncounter]);
   const existing = useMemo(() => observations.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && String((item as Record<string, unknown>).formFieldPath ?? "").startsWith(`${config.formName}.`))), [config.formName, observations]);
-  const initialized = useRef(false);
+  const lastRevision = useRef(0);
   const onChange = useCallback(() => undefined, []);
-  const onStateChange = useCallback((state: { observations: Form2Observation[]; valid: boolean; values: Form2Values }) => {
+  const onStateChange = useCallback((state: { observations: Form2Observation[]; valid: boolean; values: Form2Values; revision: number }) => {
     if (!effectiveDefinition) return;
-    updateDraft((current) => ({ ...current, forms: { ...current.forms, [config.id]: { id: config.id, formName: config.formName, formUuid: uuid, formVersion: version, definition: effectiveDefinition, observations: state.observations, values: state.values, valid: state.valid, translations: translationsQuery.data ?? {} } } }), initialized.current ? "observations" : undefined);
-    initialized.current = true;
+    const changed = state.revision !== lastRevision.current;
+    lastRevision.current = state.revision;
+    updateDraft((current) => ({ ...current, forms: { ...current.forms, [config.id]: { id: config.id, formName: config.formName, formUuid: uuid, formVersion: version, definition: effectiveDefinition, observations: state.observations, values: state.values, valid: state.valid, translations: translationsQuery.data ?? {} } } }), changed ? "observations" : undefined);
   }, [config.formName, config.id, effectiveDefinition, translationsQuery.data, updateDraft, uuid, version]);
 
   if (definitionQuery.isLoading) return <div className="consultation-form-loading" role="status"><i className="pi pi-spin pi-spinner" /><span>Cargando {config.formName}…</span></div>;
   if (definitionQuery.isError || !effectiveDefinition) return <div className="error-banner consultation-form-error" role="alert"><span>No fue posible interpretar la definición publicada de {config.formName}.</span><Button text size="small" icon="pi pi-refresh" label="Reintentar" onClick={() => void definitionQuery.refetch()} /></div>;
-  return <Form2Renderer definition={effectiveDefinition} observations={existing} translations={translationsQuery.data ?? {}} patientUuid={context.patientUuid} sectionDisplay={sectionDisplay} onChange={onChange} onStateChange={onStateChange} />;
+  const terminologyConfig = context.appConfig.raw.terminologyService as { limit?: number } | undefined;
+  return <Form2Renderer definition={effectiveDefinition} observations={existing} translations={translationsQuery.data ?? {}} patientUuid={context.patientUuid} terminologyLimit={terminologyConfig?.limit} sectionDisplay={sectionDisplay} onChange={onChange} onStateChange={onStateChange} />;
 }
 
 export function ObservationsBoard() {

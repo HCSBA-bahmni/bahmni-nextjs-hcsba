@@ -6,7 +6,7 @@ const contextSchema = z.object({ actorUuid: uuid, patientUuid: uuid, visitUuid: 
 export type PabellonSubmissionContext = z.infer<typeof contextSchema>;
 const text = (max: number, required = true) => z.string().refine((value) => [...value].length <= max && value === value.trim() && !/[\u0000-\u001f\u007f-\u009f]/u.test(value) && value.toUpperCase() !== "NULL" && (!required || value.length > 0));
 const detailsSchema = z.object({
-  identificationKind: z.enum(["run", "passport", "foreign-id", "ficha"]).optional(),
+  identificationKind: z.enum(["run", "nip", "passport", "foreign-id", "ficha"]).optional(),
   personasDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   telephone: text(20), address: text(255), addressNumber: text(20), communeId: z.number().int().positive().max(2147483647),
   communeName: text(100), insuranceCode: z.number().int().min(0).max(2147483647), insuranceName: text(50), insuranceSegment: text(1, false),

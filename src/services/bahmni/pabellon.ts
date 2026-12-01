@@ -42,6 +42,7 @@ export function isPabellonSource(value: unknown): value is PabellonSource {
 }
 
 const messages: Record<string, string> = {
+  PERSONAS_NOT_FOUND: "Este paciente aún no tiene registro en Personas. Se creará al confirmar su primera solicitud de Pabellón. Puede preparar la solicitud con los datos del HIS.",
   SESSION_REQUIRED: "La sesión no está habilitada para esta integración.", SURGERY_READ_FORBIDDEN: "No tiene permisos institucionales para consultar Pabellón.",
   IDENTITY_UNRESOLVED: "La identidad del paciente requiere conciliación.", IDENTITY_AMBIGUOUS: "Hay correspondencias ambiguas. Se requiere revisión.",
   IDENTITY_CONFLICT: "Los identificadores del paciente cambiaron. Se requiere revisión.", PATIENT_CONTEXT_MISMATCH: "El contexto del paciente no está habilitado o cambió. No se muestran datos.",

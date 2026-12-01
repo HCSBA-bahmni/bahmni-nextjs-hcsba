@@ -1,3 +1,4 @@
+import { PatientDeceasedNotice, usePatientCarePolicy } from "@/features/clinical/PatientDeceasedNotice";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/router";
@@ -78,6 +79,7 @@ export function AppointmentForm({ appointmentUuid, embedded = false, initialSlot
   const { user, provider, location } = useAuth();
   const loginLocationUuid = location?.uuid;
   const [form, setForm] = useState<FormState>(initialState);
+  const carePolicy = usePatientCarePolicy(form.patientUuid);
   const [patient, setPatient] = useState<(Partial<AppointmentPatient> & { givenName?: string; familyName?: string; name?: string }) | null>(null);
   const [patientQuery, setPatientQuery] = useState("");
   const [patientResults, setPatientResults] = useState<Array<Partial<AppointmentPatient> & { uuid: string; givenName?: string; familyName?: string; name?: string }>>([]);
@@ -133,6 +135,7 @@ export function AppointmentForm({ appointmentUuid, embedded = false, initialSlot
 
   const mutation = useMutation({
     mutationFn: async () => {
+      if (carePolicy.data?.dead) throw new Error("Paciente fallecido: no se permite agendar atención.");
       setFormError(""); setConflicts([]);
       if (!form.patientUuid || !form.serviceUuid || !form.date || !form.startTime || !form.endTime) throw new Error("Completa paciente, servicio, fecha y horario.");
       const start = DateTime.fromISO(`${form.date}T${form.startTime}`, { zone: APPOINTMENTS_TIME_ZONE });
@@ -201,7 +204,7 @@ export function AppointmentForm({ appointmentUuid, embedded = false, initialSlot
     {!busy && !authorized && <p role="alert" className="error-banner">No cuentas con permisos para crear o editar esta cita.</p>}
     {!busy && authorized && config.data && <form className="panel appointment-form" onSubmit={(event) => { event.preventDefault(); mutation.mutate(); }}>
       <section className="appointment-patient-picker"><h2>Paciente</h2>{patient ? <div className="selected-patient"><div><strong>{patientLabel(patient)}</strong><span>{patient.identifier ?? "Sin identificador"}</span></div>{!appointmentUuid && <Button type="button" text label="Cambiar" onClick={() => { patientSearchSequence.current += 1; setPatientSearching(false); setPatient(null); set("patientUuid", ""); setPatientQuery(""); setPatientSearchAttempted(false); }} />}</div> : <><div className="p-inputgroup"><InputText type="search" value={patientQuery} placeholder="Nombre o identificador" onChange={(event) => { patientSearchSequence.current += 1; setPatientSearching(false); setPatientQuery(event.target.value); setPatientResults([]); setPatientError(""); setPatientSearchAttempted(false); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void searchPatient(patientQuery); } }} /><Button type="button" icon="pi pi-search" label="Buscar" loading={patientSearching} disabled={patientSearching} onClick={() => void searchPatient(patientQuery)} /></div>{patientError && <small role="alert" className="field-error">{patientError}</small>}{patientSearching && <small role="status">Buscando pacientes…</small>}{patientSearchAttempted && !patientSearching && !patientError && patientResults.length === 0 && <small role="status">No se encontraron pacientes.</small>}<ul className="patient-search-results">{patientResults.map((result) => <li key={result.uuid}><button type="button" onClick={() => { patientSearchSequence.current += 1; setPatientSearching(false); setPatient(result); set("patientUuid", result.uuid); setPatientResults([]); }}>{patientLabel(result)} <span>{result.identifier ?? "Sin identificador"}</span></button></li>)}</ul></>}</section>
-      <div className="form-grid">
+      <PatientDeceasedNotice policy={carePolicy.data} unavailable={carePolicy.isError} /><div className="form-grid">
         <div className="field"><label htmlFor="appointment-service">Servicio *</label><select id="appointment-service" required value={form.serviceUuid} disabled={Boolean(appointmentUuid && !config.data.isServiceOnAppointmentEditable)} onChange={(event) => { set("serviceUuid", event.target.value); set("serviceTypeUuid", ""); }}><option value="">Seleccionar</option>{services.data?.map((service) => <option key={service.uuid} value={service.uuid}>{service.speciality ? `${displayName(service.speciality)} · ` : ""}{displayName(service)}</option>)}</select></div>
         {config.data.enableServiceTypes && <div className="field"><label htmlFor="appointment-service-type">Tipo de servicio</label><select id="appointment-service-type" value={form.serviceTypeUuid} onChange={(event) => set("serviceTypeUuid", event.target.value)}><option value="">Sin tipo</option>{selectedService?.serviceTypes.map((type) => <option key={type.uuid} value={type.uuid}>{displayName(type)}</option>)}</select></div>}
         <div className="field"><label htmlFor="appointment-providers">Proveedor(es)</label><MultiSelect inputId="appointment-providers" className="appointment-provider-select" panelClassName="appointment-provider-options" value={form.providerUuids} options={visibleProviders.map((entry) => ({ label: displayName(entry), value: entry.uuid }))} filter showSelectAll={false} selectionLimit={config.data.maxAppointmentProviders} placeholder="Seleccionar proveedores" maxSelectedLabels={1} selectedItemsLabel="{0} proveedores seleccionados" aria-describedby="appointment-providers-help" onChange={(event) => set("providerUuids", (event.value as string[]).slice(0, config.data.maxAppointmentProviders))} /><small id="appointment-providers-help">{canManage ? `Máximo ${config.data.maxAppointmentProviders}` : "Sólo puedes gestionar tus propias citas"}</small>
@@ -218,7 +221,7 @@ export function AppointmentForm({ appointmentUuid, embedded = false, initialSlot
       <div className="field appointment-comments"><label htmlFor="appointment-comments">Comentarios</label><InputTextarea id="appointment-comments" rows={3} value={form.comments} onChange={(event) => set("comments", event.target.value)} /></div>
       {conflicts.length > 0 && <section role="alert" className="appointment-conflicts"><strong>{appointmentText.conflict}</strong><ul>{conflicts.map((conflict, index) => <li key={conflict.uuid ?? index}>{appointmentConflictMessage(conflict)}</li>)}</ul></section>}
       {formError && <p role="alert" className="error-banner">{formError}</p>}
-      <footer className="actions"><Button type="button" outlined label="Cancelar" onClick={cancel} /><Button type="submit" icon="pi pi-save" label="Guardar" loading={mutation.isPending} /></footer>
+      <footer className="actions"><Button type="button" outlined label="Cancelar" onClick={cancel} /><Button type="submit" icon="pi pi-save" label="Guardar" disabled={carePolicy.data?.dead} loading={mutation.isPending} /></footer>
     </form>}
   </>;
   if (embedded) return <section className="appointment-form-embedded">{content}</section>;

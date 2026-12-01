@@ -2,8 +2,9 @@ import { z } from "zod";
 import { formatChileRun, normalizeChileRun, validateChileRun } from "@/config-compat/validators";
 import type { IdentifierType } from "@/services/bahmni/metadata";
 import type { PatientFormValues } from "@/types/bahmni";
+import { normalizedMpiIdentifier, mpiIdentifierToken, mpiPatientMatchesIdentifier, type MpiIdentifier } from "./identifiers";
 
-const identifierSchema = z.object({ system: z.string().optional(), value: z.string().optional() }).loose();
+const identifierSchema = z.object({ system: z.string().optional(), value: z.string().optional(), type: z.object({ coding: z.array(z.object({ code: z.string().optional() }).loose()).optional() }).loose().optional() }).loose();
 const nameSchema = z.object({
   use: z.string().optional(), family: z.string().optional(), given: z.array(z.string()).optional(),
   _family: z.object({ extension: z.array(z.object({ url: z.string().optional(), valueString: z.string().optional() }).loose()).optional() }).loose().optional(),
@@ -38,6 +39,9 @@ export interface MpiLookup {
   stale: boolean;
   crid?: string;
   correlationId?: string;
+  provider?: string;
+  queriedAt?: string;
+  decision?: string;
 }
 
 export class MpiAdmissionError extends Error {
@@ -118,7 +122,13 @@ export async function lookupLocalPatientByRun(run: string, signal?: AbortSignal)
 }
 
 export async function lookupMpiPatientByRun(run: string, signal?: AbortSignal, forceRefresh = false): Promise<MpiLookup> {
-  const response = await fetch(gatewayPath(`/fhir/Patient?identifier=${encodeURIComponent(formatChileRun(run))}${forceRefresh ? "&_refresh=true" : ""}`), {
+  return lookupMpiPatientByIdentifier({ type: "RUN", value: run }, signal, forceRefresh);
+}
+
+export async function lookupMpiPatientByIdentifier(identifier: MpiIdentifier, signal?: AbortSignal, forceRefresh = false): Promise<MpiLookup> {
+  const normalized = normalizedMpiIdentifier(identifier);
+  const token = normalized.type === "RUN" ? normalized.value : mpiIdentifierToken(normalized);
+  const response = await fetch(gatewayPath(`/fhir/Patient?identifier=${encodeURIComponent(token)}${forceRefresh ? "&_refresh=true" : ""}`), {
     credentials: "include", headers: { Accept: "application/fhir+json" }, signal,
   });
   if (!response.ok) throw new MpiAdmissionError(
@@ -138,13 +148,38 @@ export async function lookupMpiPatientByRun(run: string, signal?: AbortSignal, f
   if ((outcome === "match-unique" && patients.length !== 1) || (outcome === "no-match" && patients.length !== 0) || (outcome === "ambiguous" && patients.length < 2)) {
     throw new MpiAdmissionError("El resultado del MPI no coincide con sus pacientes devueltos.");
   }
+  if (outcome === "match-unique" && !mpiPatientMatchesIdentifier(patients[0]!, normalized)) {
+    throw new MpiAdmissionError(`El ${normalized.type} devuelto por MPI no corresponde al consultado. No se aplicaron datos.`);
+  }
   return {
     outcome, patients, stale: response.headers.get("X-MPI-Stale") === "true",
     source,
     syncedAt: response.headers.get("X-MPI-Synced-At") ?? undefined,
     crid: response.headers.get("X-MPI-CRID") ?? undefined,
     correlationId: response.headers.get("X-Correlation-Id") ?? undefined,
+    provider: response.headers.get("X-MPI-Provider") ?? undefined,
+    queriedAt: response.headers.get("X-MPI-Queried-At") ?? undefined,
+    decision: response.headers.get("X-MPI-Decision") ?? undefined,
   };
+}
+
+export async function lookupLocalPatientByNip(value: string, identifierTypeUuid: string, signal?: AbortSignal): Promise<MpiPatient[]> {
+  const identifier = normalizedMpiIdentifier({ type: "NIP", value });
+  if (!identifierTypeUuid) throw new MpiAdmissionError("Falta el tipo NIP del catálogo local. No se puede verificar un alta.");
+  const response = await fetch(`/openmrs/ws/rest/v1/patient?q=${encodeURIComponent(identifier.value)}&v=full&limit=100`, { credentials: "include", signal, headers: { Accept: "application/json" } });
+  if (!response.ok) throw new MpiAdmissionError("No se pudo comprobar la ficha NIP local.", response.status);
+  const parsed = z.object({ results: z.array(z.object({ uuid: z.string(), identifiers: z.array(z.object({ identifier: z.string(), voided: z.boolean().optional(), identifierType: z.object({ uuid: z.string() }).loose() }).loose()) }).loose()), links: z.array(z.object({ rel: z.string() }).loose()).optional() }).loose().safeParse(await response.json());
+  if (!parsed.success || parsed.data.results.length >= 100 || parsed.data.links?.some(link => link.rel === "next")) throw new MpiAdmissionError("La búsqueda NIP local no se pudo verificar completamente.");
+  const exact = parsed.data.results.filter(patient => patient.identifiers.some(id => !id.voided && id.identifierType.uuid === identifierTypeUuid && id.identifier.trim().toUpperCase() === identifier.value));
+  // Complete, typed native results allow us to exclude a RUN with the same text.
+  // Never promote that other document to a NIP match or combine the two charts.
+  return Promise.all(exact.map(async patient => {
+    const detail = await fetch(`/openmrs/ws/fhir2/R4/Patient/${encodeURIComponent(patient.uuid)}`, { credentials: "include", signal, headers: { Accept: "application/fhir+json" } });
+    if (!detail.ok) throw new MpiAdmissionError("No se pudo abrir la ficha NIP existente.", detail.status);
+    const result = patientSchema.parse(await detail.json());
+    if (result.id !== patient.uuid) throw new MpiAdmissionError("La ficha NIP recibida no coincide con la solicitada.");
+    return result;
+  }));
 }
 
 export async function lookupMpiIdentityForAdmission(run: string, signal?: AbortSignal): Promise<MpiLookup> {

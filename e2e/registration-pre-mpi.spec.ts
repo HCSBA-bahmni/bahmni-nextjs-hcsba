@@ -1,7 +1,14 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/openmrs/**", route => route.fulfill({ status: 404, json: {} }));
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/care-policy?*", r=>r.fulfill({json:{patientUuid:"synthetic",dead:false,emergencyVisitTypeUuid:"urgent",reasonAttributeTypeUuid:"reason",canRegisterEmergency:false,guardedServices:[]}}));
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/consolidations/redirect?*", route => route.fulfill({ json: {} }));
+});
+
 test("regularizes a verified pre-MPI patient without creating a second record", async ({ page }) => {
+  await page.route("**/openmrs/mpi-admission-gateway/_identity", (route) => route.fulfill({ json: { enabled: false, identifierMap: [] } }));
   let migrated = false;
   let generated = 0;
   let idgenSourceName = "";
@@ -23,7 +30,7 @@ test("regularizes a verified pre-MPI patient without creating a second record", 
   }, relationships: [] });
 
   await page.route("**/openmrs/ws/rest/v1/session**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ authenticated: true, user: { uuid: "user-1", display: "superman" }, sessionLocation: { uuid: "location-1", display: "HCSBA" } }) }));
-  await page.route("**/openmrs/ws/rest/v1/user**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "user-1", username: "superman", display: "superman", privileges: [], roles: [] }] }) }));
+  await page.route("**/openmrs/ws/rest/v1/user**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "user-1", username: "superman", display: "superman", privileges: [{ name: "Edit Patients" }], roles: [] }] }) }));
   await page.route("**/openmrs/ws/rest/v1/provider**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "provider-1", display: "Super Man", retired: false, attributes: [] }] }) }));
   await page.route("**/openmrs/ws/rest/v1/location**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "location-1", display: "HCSBA" }] }) }));
   await page.route("**/bahmni_config/openmrs/apps/registration/app.json", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ config: {
@@ -64,7 +71,7 @@ test("regularizes a verified pre-MPI patient without creating a second record", 
   await page.route(`**/openmrs/mpi-admission-gateway/fhir/Patient?identifier=${run}**`, (route) => route.fulfill({
     contentType: "application/fhir+json",
     headers: { "X-MPI-Outcome": "match-unique", "X-MPI-Source": "minsal", "X-MPI-Purpose": "admision", "X-MPI-Stale": "false" },
-    body: JSON.stringify({ resourceType: "Bundle", type: "searchset", total: 1, entry: [{ resource: fhirPatient }] }),
+    body: JSON.stringify({ resourceType: "Bundle", type: "searchset", total: 1, entry: [{ resource: { ...fhirPatient, identifier: [{ value: run }] } }] }),
   }));
   await page.route(`**/openmrs/mpi-admission-gateway/_sync/${patientUuid}`, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ resultado: "actualizado", crid: "synthetic-crid", vinculado: true }) }));
   await page.route("**/openmrs/ws/rest/v1/patientImage**", (route) => route.fulfill({ status: 404 }));
@@ -80,6 +87,7 @@ test("regularizes a verified pre-MPI patient without creating a second record", 
   await expect(dialog).toContainText("Se conservará como alias");
   const confirm = dialog.getByRole("button", { name: "Confirmar identidad y regularizar" });
   await expect(confirm).toBeEnabled();
+  await dialog.evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => undefined))));
   const accessibility = await new AxeBuilder({ page }).include(".legacy-migration-dialog").analyze();
   expect(accessibility.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
   await page.setViewportSize({ width: 375, height: 812 });

@@ -10,7 +10,7 @@ import type { PabellonContactDraft } from "./pabellonContactDraft";
 import styles from "./PabellonRequest.module.css";
 import { formatPabellonDate } from "./pabellonDates";
 interface Props {
-  verifiedIdentification?: { kind: "run" | "passport" | "foreign-id" | "ficha"; value: string };
+  verifiedIdentification?: { kind: "run" | "nip" | "passport" | "foreign-id" | "ficha"; value: string };
   sourceLabel?: string;
   scopeKey: string; patient: ClinicalPatientContext; value: PabellonContactDraft; issues: string[];
   overrides: PabellonContactOverrides; onChange(patch: Partial<PabellonContactDraft>): void;
@@ -36,7 +36,7 @@ export function PabellonPatientContactFields({ scopeKey, patient, value, issues,
     {error && <p role="alert">No fue posible cargar los datos del Registro. No se utilizarán datos de otro paciente ni valores de relleno.</p>}
     {!loading && !error && issues.length > 0 && <details className="warning-banner"><summary>Datos que no pudieron precargarse del Registro</summary><p>Puede completarlos en los campos de esta solicitud. Esta lista describe la precarga, no los datos ya corregidos.</p><ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul></details>}
     <dl className={styles.patientGrid}>
-      <ClinicalField title={verifiedIdentification ? ({ run: "RUT", passport: "Pasaporte", "foreign-id": "Cédula extranjera", ficha: "Número de ficha" } as const)[verifiedIdentification.kind] : "Identificación"}>{verifiedIdentification?.value ?? (patient.runIdentifier || patient.identifier)}</ClinicalField>
+      <ClinicalField title={verifiedIdentification ? ({ run: "RUT", nip: "NIP", passport: "Pasaporte", "foreign-id": "Cédula extranjera", ficha: "Número de ficha" } as const)[verifiedIdentification.kind] : "Identificación"}>{verifiedIdentification?.value ?? (patient.runIdentifier || patient.identifier)}</ClinicalField>
       <ClinicalField title="Nombres">{patient.givenNames}</ClinicalField>
       <ClinicalField title="Apellido paterno">{patient.familyName}</ClinicalField>
       <ClinicalField title="Apellido materno">{patient.secondFamilyName}</ClinicalField>

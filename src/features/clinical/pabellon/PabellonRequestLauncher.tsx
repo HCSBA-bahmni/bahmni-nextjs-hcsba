@@ -60,7 +60,7 @@ function Launcher({ context, onCreated, source = QA_PABELLON_SOURCE, compact = f
   const [surgeon, setSurgeon] = useState(emptyPabellonSurgeonDraft);
   const [contactOverrides, setContactOverrides] = useState<PabellonContactOverrides>({});
   const [patientSource, setPatientSource] = useState<string | null>(null);
-  const [identificationKind, setIdentificationKind] = useState<"" | "run" | "passport" | "foreign-id" | "ficha">("");
+  const [identificationKind, setIdentificationKind] = useState<"" | "run" | "nip" | "passport" | "foreign-id" | "ficha">("");
   const [checkingSelections, setCheckingSelections] = useState(false);
   const [review, setReview] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -307,7 +307,7 @@ function Launcher({ context, onCreated, source = QA_PABELLON_SOURCE, compact = f
             <p>Consultamos Personas por la identificación verificada. Esta operación no modifica Personas ni la ficha del HIS.</p>
             {(personas.data?.data.record.identificationKinds?.length ?? 0) > 1 && <div className={styles.field}>
               <label htmlFor="pabellon-identification-kind">Tipo de identificación para esta solicitud</label>
-              <Dropdown inputId="pabellon-identification-kind" value={identificationKind || personas.data?.data.record.identification?.kind} options={(personas.data?.data.record.identificationKinds ?? []).map(kind => ({ value: kind, label: ({ run: "RUT", passport: "Pasaporte", "foreign-id": "Cédula extranjera", ficha: "Número de ficha" } as const)[kind] }))} disabled={snapshotReadOnly || personas.isFetching} onChange={event => {
+              <Dropdown inputId="pabellon-identification-kind" value={identificationKind || personas.data?.data.record.identification?.kind} options={(personas.data?.data.record.identificationKinds ?? []).map(kind => ({ value: kind, label: ({ run: "RUT", nip: "NIP", passport: "Pasaporte", "foreign-id": "Cédula extranjera", ficha: "Número de ficha" } as const)[kind] }))} disabled={snapshotReadOnly || personas.isFetching} onChange={event => {
                 if (snapshotReadOnly || personas.isFetching || !personas.data?.data.record.identificationKinds?.includes(event.value)) return;
                 setIdentificationKind(event.value); setPatientSource(null); setErrors([]); setDirty(true);
               }} />

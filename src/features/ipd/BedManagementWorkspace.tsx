@@ -1,3 +1,4 @@
+import { PatientDeceasedNotice, usePatientCarePolicy } from "@/features/clinical/PatientDeceasedNotice";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -95,6 +96,7 @@ export function BedManagementWorkspace({ patientUuid, bedId }: Props) {
   const canAssign = hasPrivilege(user, "Assign Beds");
   const canEdit = hasPrivilege(user, "Edit Bed Tags");
   const toast = useRef<Toast>(null);
+  const carePolicy = usePatientCarePolicy(patientUuid);
   const [wardUuid, setWardUuid] = useState<string>();
   const [roomName, setRoomName] = useState<string>();
   const [selectedBedId, setSelectedBedId] = useState<number | undefined>(bedId);
@@ -179,6 +181,7 @@ export function BedManagementWorkspace({ patientUuid, bedId }: Props) {
 
   const execute = useMutation({
     mutationFn: async (current: AdtAction) => {
+      if (current !== "discharge" && carePolicy.data?.dead) throw new Error("Paciente fallecido: no se permite admitir ni asignar cama.");
       if (!patientUuid || !location?.uuid || !metadata.data) throw new Error("Falta paciente, ubicación o configuración de encuentros.");
       if (visitResolution.issue) throw new Error(visitResolution.issue);
       const encounterTypeUuid = metadata.data.encounterTypes[encounterTypeName(current)];
@@ -317,7 +320,7 @@ export function BedManagementWorkspace({ patientUuid, bedId }: Props) {
     setSelectedBedId(nextBedId);
   };
 
-  return <AuthGuard><AppShell mainClassName="ipd-page">
+  return <AuthGuard><AppShell mainClassName="ipd-page">{!router.pathname.includes("[patientUuid]") && <PatientDeceasedNotice policy={carePolicy.data} unavailable={carePolicy.isError} />}
     <Toast ref={toast} position="top-right" />
     {!allowed && <p className="error-banner">No tiene el privilegio app:adt.</p>}
     {allowed && <><IpdModuleNavigation activeMode={administrativeMode ? "beds" : "patients"} /><div className="ipd-workspace">
@@ -326,7 +329,7 @@ export function BedManagementWorkspace({ patientUuid, bedId }: Props) {
         <Button outlined className="ipd-return-action" label={router.query.source === "clinical" && patientUuid ? "Volver a Clínico" : "Volver a pacientes de Camas"} icon="pi pi-arrow-left" onClick={() => void router.push(bedsBackHref(patientUuid, router.query.source, requestedVisitUuid ?? activeVisit?.uuid, typeof router.query.clinicalTab === "string" ? router.query.clinicalTab : undefined))} />
         {patientUuid ? <><dl className="ipd-context-details"><dt>Edad / sexo</dt><dd>{patient.age} / {patient.gender}</dd><dt>Cama actual</dt><dd><span className={assigned.data ? "ipd-current-bed" : "ipd-no-bed"}>{assigned.data?.bedNumber ?? "Sin cama"}</span></dd></dl>
           {visitResolution.issue && <div className="warning-banner" role="alert"><p>{visitResolution.issue}</p>{visitResolution.orphanedBed && canAssign && <Button outlined severity="danger" icon="pi pi-wrench" label="Liberar cama inconsistente" onClick={() => setRepairOpen(true)} />}</div>}
-          <div className="ipd-actions">{possibleActions.map((item) => <Button key={item} disabled={!canAssign || execute.isPending || (item !== "discharge" && (!selectedBed || (item === "transfer" && assignedHere)))} label={item === "admit" ? "Admitir" : item === "transfer" ? "Transferir" : "Dar de alta"} severity={item === "discharge" ? "danger" : undefined} onClick={() => { setConvertVisit(true); setAction(item); }} />)}
+          <div className="ipd-actions">{possibleActions.map((item) => <Button key={item} disabled={(item !== "discharge" && carePolicy.data?.dead) || !canAssign || execute.isPending || (item !== "discharge" && (!selectedBed || (item === "transfer" && assignedHere)))} label={item === "admit" ? "Admitir" : item === "transfer" ? "Transferir" : "Dar de alta"} severity={item === "discharge" ? "danger" : undefined} onClick={() => { setConvertVisit(true); setAction(item); }} />)}
           {config.data?.oirsApiBaseUrl && activeVisit && assigned.data && <Button outlined icon="pi pi-users" label="Paciente acostado / visitas" disabled={!patient.runIdentifier} title={patient.runIdentifier ? undefined : "OIRS requiere que el paciente tenga RUN"} onClick={() => setOirsOpen(true)} />}</div>
           {navigationVisit && <Link className="ipd-dashboard-link" href={`/bedmanagement/patient/${patientUuid}/visit/${navigationVisit.uuid}/dashboard`}><i className="pi pi-chart-bar" aria-hidden="true" /> Abrir dashboard IPD <i className="pi pi-arrow-right" aria-hidden="true" /></Link>}
         </> : <p className="ipd-context-empty">Seleccione una cama para consultar sus datos, cambiar su estado o administrar sus tags.</p>}

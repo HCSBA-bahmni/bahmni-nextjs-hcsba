@@ -1,13 +1,15 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-test.skip(process.env.E2E_MPI_PREVIEW !== "true", "Run against the local preview profile with E2E_MPI_PREVIEW=true");
+const mpiProfile = process.env.E2E_MPI_PROFILE ?? (process.env.E2E_MPI_PREVIEW === "true" ? "preview" : undefined);
+test.skip(!["preview", "integrated"].includes(mpiProfile ?? ""), "Set E2E_MPI_PROFILE to match the compiled preview or integrated application");
 
 const patient = { resourceType: "Patient", id: "mpi-crid-1", identifier: [{ value: "12345678-5" }], name: [{ family: "Prueba", given: ["Persona", "Sintética"] }], gender: "female", birthDate: "1990-02-03" };
 const bundle = (patients: unknown[]) => JSON.stringify({ resourceType: "Bundle", type: "searchset", entry: patients.map((resource) => ({ resource })) });
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/openmrs/**", (route) => route.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/care-policy?*", r=>r.fulfill({json:{patientUuid:"synthetic",dead:false,emergencyVisitTypeUuid:"urgent",reasonAttributeTypeUuid:"reason",canRegisterEmergency:false,guardedServices:[]}}));
   await page.route("**/openmrs/ws/rest/v1/session**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ authenticated: true, user: { uuid: "user-1", display: "operador" }, sessionLocation: { uuid: "location-1", display: "HCSBA" } }) }));
   await page.route("**/openmrs/ws/rest/v1/user**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "user-1", username: "operador", display: "operador", privileges: [{ name: "Add Patients" }], roles: [] }] }) }));
   await page.route("**/openmrs/ws/rest/v1/provider**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "provider-1", display: "Operador de prueba", retired: false, attributes: [] }] }) }));
@@ -25,7 +27,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/openmrs/ws/rest/v1/patient?q=*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [] }) }));
 });
 
-test("no match can be confirmed, but synthetic preview cannot save into OpenMRS", async ({ page }) => {
+test("no match can be confirmed and saving follows the compiled MPI profile", async ({ page }) => {
   await page.route("**/openmrs/mpi-admission-gateway/fhir/Patient?*", (route) => route.fulfill({ contentType: "application/fhir+json", headers: { "X-MPI-Outcome": "no-match", "X-MPI-Source": "minsal", "X-MPI-Purpose": "admision" }, body: bundle([]) }));
   await page.goto("/bahmni/registration/patient/new");
   await expect(page.getByRole("heading", { name: "Verificar datos del paciente" })).toBeVisible();
@@ -36,13 +38,17 @@ test("no match can be confirmed, but synthetic preview cannot save into OpenMRS"
   await expect(page.getByText("No se encontraron antecedentes para este RUN")).toBeVisible();
   await page.getByRole("button", { name: "Continuar con estos datos" }).click();
   await expect(page.getByRole("heading", { name: "Datos de identificación" })).toBeVisible();
-  await expect(page.getByText("Prueba MPI sintética", { exact: false })).toBeVisible();
+  const previewNotice = page.getByText("Prueba MPI sintética", { exact: false });
+  if (mpiProfile === "preview") await expect(previewNotice).toBeVisible();
+  else await expect(previewNotice).toHaveCount(0);
   await expect(page.getByLabel("RUN", { exact: true })).toHaveValue("12345678-5");
   await expect(page.getByRole("button", { name: "Generar RUN" })).toHaveCount(0);
   await page.getByRole("button", { name: "Siguiente" }).click();
   await page.getByRole("button", { name: "Siguiente" }).click();
   await expect(page.getByRole("heading", { name: "Número de ficha del hospital" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Guardar paciente" })).toBeDisabled();
+  const save = page.getByRole("button", { name: /^(Guardar|Guardar paciente)$/ });
+  if (mpiProfile === "preview") await expect(save).toBeDisabled();
+  else await expect(save).toBeEnabled();
 });
 
 test("a legacy CLRUN* patient is opened instead of creating another chart", async ({ page }) => {

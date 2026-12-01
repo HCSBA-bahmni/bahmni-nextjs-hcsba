@@ -160,8 +160,8 @@ export async function getObservationFlowSheet(params: { patientUuid: string; pat
 
 export async function getBacteriologyResults(params: { patientUuid: string; patientProgramUuid?: string }) {
   const path = params.patientProgramUuid
-    ? `/ws/rest/v1/bacteriology/specimen${queryString({ patientProgramUuid: params.patientProgramUuid, s: "byPatientProgram", v: "full" })}`
-    : `/ws/rest/v1/bacteriology/specimen${queryString({ patientUuid: params.patientUuid, name: "BACTERIOLOGY CONCEPT SET", v: "full" })}`;
+    ? `/ws/rest/v1/specimen${queryString({ patientProgramUuid: params.patientProgramUuid, s: "byPatientProgram", v: "full" })}`
+    : `/ws/rest/v1/specimen${queryString({ patientUuid: params.patientUuid, name: "BACTERIOLOGY CONCEPT SET", v: "full" })}`;
   return (await bahmniRequest(path, { schema: results })).results;
 }
 

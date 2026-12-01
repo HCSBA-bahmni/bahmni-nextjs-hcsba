@@ -3,7 +3,7 @@ import type { RegistrationConfig } from "@/config-compat/registrationConfig";
 
 export type RegistrationSubmitIntent =
   | { kind: "save" }
-  | { kind: "startVisit"; visitTypeUuid: string; visitTypeName: string; forwardUrl?: string }
+  | { kind: "startVisit"; visitTypeUuid: string; visitTypeName: string; forwardUrl?: string; deceasedEmergencyReason?: string }
   | { kind: "enterVisit"; visitUuid: string }
   | { kind: "forward"; url: string; visitUuid?: string };
 

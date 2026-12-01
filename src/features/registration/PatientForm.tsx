@@ -1,10 +1,12 @@
+import { usePatientCarePolicy } from "@/features/clinical/PatientDeceasedNotice";
+import type { IdentityCapabilities } from "@/services/mpi/localIdentity";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { AutoComplete, type AutoCompleteCompleteEvent } from "primereact/autocomplete";
 import { Button } from "primereact/button";
 import { Calendar } from "primereact/calendar";
 import { Checkbox } from "primereact/checkbox";
-import { Dropdown } from "primereact/dropdown";
+import { Dropdown, type DropdownPassThroughMethodOptions } from "primereact/dropdown";
 import { InputNumber } from "primereact/inputnumber";
 import { InputText } from "primereact/inputtext";
 import { Steps } from "primereact/steps";
@@ -18,15 +20,20 @@ import type { IdentifierMetadataConfig, RegistrationConfig } from "@/config-comp
 import { formatChileRun, runConfiguredValidator, validateChileRun } from "@/config-compat/validators";
 import { searchAddressEntries, type AddressEntry, type AddressLevel } from "@/services/bahmni/address";
 import { BahmniApiError } from "@/services/bahmni/http";
+import { mpiAdmissionMode, runFromForm } from "@/services/mpi/admission";
+import { mpiDeathDate, nationalityAnswerCode } from "@/services/mpi/demographics";
 import { getConceptAnswers, searchPersons, searchProviders, type IdentifierType, type PersonAttributeType } from "@/services/bahmni/metadata";
 import type { PatientFormValues, PatientIdentifierMetadataValues, Reference } from "@/types/bahmni";
 import { ageFromBirthDate, birthDateFromAge, type PatientAge } from "./age";
-import { buildAddressFieldLayout, type AddressKey } from "./addressFieldLayout";
+import { addressSelectionPath, buildAddressFieldLayout, type AddressKey } from "./addressFieldLayout";
 import { composeIdentifier, identifierSuffix, selectIdentifierSource, validateConfiguredIdentifier } from "./identifierConfig";
 import { buildPatientAttributeLayout, patientAttributeTranslationKey } from "./patientAttributeLayout";
 import { LAST_PATIENT_FORM_STEP, PATIENT_FORM_STEPS, patientFormStepForErrorKeys } from "./patientFormSteps";
 import { PatientPrint } from "./PatientPrint";
 import { PatientPhotoControl } from "./PatientPhotoControl";
+import { MpiDemographicsReview } from "./MpiDemographicsReview";
+import type { ConfirmedMpiIdentity } from "./MpiAdmissionGate";
+import { runForMpiDemographics, nipForMpiDemographics } from "./mpiDemographicsHandoff";
 import { PatientBiometricVerification } from "./PatientBiometricVerification";
 import { PATIENT_ATTRIBUTE_CATALOG_STALE_TIME_MS } from "./useRequiredPatientAttributeCatalogs";
 import { useRegistrationTranslations } from "./useRegistrationTranslations";
@@ -40,8 +47,8 @@ const schema = z.object({
   givenName: z.string().min(1, "Obligatorio"), middleName: z.string().optional(), familyName: z.string(), familyName2: z.string().optional(), gender: z.string().min(1, "Obligatorio"),
   birthDate: z.string().optional(), birthDateEstimated: z.boolean().optional(), ageYears: z.number().min(0).max(120).optional(), ageMonths: z.number().min(0).max(12).optional(), ageDays: z.number().min(0).max(31).optional(), birthTime: z.string().optional(), identifier: z.string().optional(), identifierTypeUuid: z.string().optional(), identifierSourceUuid: z.string().optional(), identifierPrefix: z.string().optional(), identifierSuffix: z.string().optional(), additionalIdentifiers: z.array(z.object({ uuid: z.string().optional(), identifier: z.string().optional(), identifierTypeUuid: z.string(), identifierSourceUuid: z.string().optional(), identifierPrefix: z.string().optional(), identifierSuffix: z.string().optional(), locationUuid: z.string().optional(), voided: z.boolean().optional(), metadata: z.object({ typeCode: z.string(), use: z.string(), systemUri: z.string().optional(), issuerCountryCode: z.string().optional(), issuerOrganization: z.string().optional(), documentType: z.string().optional(), validFrom: z.string().optional(), validTo: z.string().optional() }).optional() })).optional(), locationUuid: z.string().optional(),
   phoneNumber: z.string().optional(), address1: z.string().optional(), address2: z.string().optional(), address3: z.string().optional(), address4: z.string().optional(), address5: z.string().optional(), address6: z.string().optional(), cityVillage: z.string().optional(), stateProvince: z.string().optional(), countyDistrict: z.string().optional(), country: z.string().optional(), postalCode: z.string().optional(),
-  dead: z.boolean().optional(), deathDate: z.string().optional(), causeOfDeathUuid: z.string().optional(), attributes: z.record(z.string(), z.unknown()), attributeUuids: z.record(z.string(), z.string()).optional(),
-  relationships: z.array(z.object({ relationshipTypeUuid: z.string(), personUuid: z.string(), personDisplay: z.string().optional(), relationshipUuid: z.string().optional(), voided: z.boolean().optional() })), image: z.string().optional(), biometricEnrollmentRequested: z.boolean().optional(), uuid: z.string().optional(),
+  dead: z.boolean().optional(), deathDate: z.string().optional(), causeOfDeathUuid: z.string().optional(), causeOfDeathNonCoded: z.string().optional(), attributes: z.record(z.string(), z.unknown()), attributeUuids: z.record(z.string(), z.string()).optional(),
+  relationships: z.array(z.object({ relationshipTypeUuid: z.string(), personUuid: z.string(), personDisplay: z.string().optional(), relationshipUuid: z.string().optional(), patientIsA: z.boolean().optional(), voided: z.boolean().optional() })), image: z.string().optional(), biometricEnrollmentRequested: z.boolean().optional(), uuid: z.string().optional(),
 }).refine((value) => Boolean(value.birthDate || value.ageYears !== undefined || value.ageMonths !== undefined || value.ageDays !== undefined), { path: ["birthDate"], message: "Ingrese fecha de nacimiento o edad" })
   .refine((value) => !value.birthDate || ageFromBirthDate(value.birthDate) !== undefined, { path: ["birthDate"], message: "La fecha de nacimiento no puede ser futura" });
 
@@ -53,6 +60,7 @@ const fallbackPrintOptions = [
 ];
 
 const dropdownA11y = (label: string, describedBy?: string) => ({
+  root: ({ state }: DropdownPassThroughMethodOptions) => state.overlayVisible ? {} : { "aria-activedescendant": undefined },
   select: { "aria-label": label, ...(describedBy ? { "aria-describedby": describedBy } : {}) },
   trigger: { "aria-label": `Abrir ${label}` },
 });
@@ -86,7 +94,9 @@ function InputGroupAddon({ children, ariaLabel }: PropsWithChildren<{ ariaLabel?
 
 function CollapsiblePatientSection({ title, initiallyOpen = false, children }: PropsWithChildren<{ title: string; initiallyOpen?: boolean }>) {
   const [open, setOpen] = useState(initiallyOpen);
-  return <details className="panel patient-additional-section" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}><summary>{title}</summary>{children}</details>;
+  const element = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (initiallyOpen && element.current) element.current.open = true; }, [initiallyOpen]);
+  return <details ref={element} className="panel patient-additional-section" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}><summary>{title}</summary>{children}</details>;
 }
 
 function dateFromIso(value?: string): Date | null {
@@ -113,8 +123,11 @@ function timeFromDate(value: Date): string {
 
 interface Props {
   initial?: Partial<PatientFormValues>;
+  initialMpiIdentity?: ConfirmedMpiIdentity;
+  onMpiDemographicsHandled?(): void;
   activeLocationUuid?: string;
   identifierTypes: IdentifierType[];
+  mpiIdentifierMap?: IdentityCapabilities["identifierMap"];
   attributeTypes?: PersonAttributeType[];
   relationshipTypes?: Reference[];
   addressLevels?: AddressLevel[];
@@ -127,6 +140,7 @@ interface Props {
     setSelectedVisitTypeUuid(value: string): void;
   };
   onSave(values: PatientFormValues, jumpAccepted: boolean, intent: RegistrationSubmitIntent): Promise<void>;
+  identityOnly?: boolean;
   onGenerateId(identifierSourceName?: string): Promise<string>;
   saveDisabledReason?: string;
   allowDuplicateOverride?: boolean;
@@ -142,7 +156,7 @@ function DynamicAttributeField({ attribute, label, value, requiredByConfig = fal
   const errorId = error ? `${id}-error` : undefined;
   const describedBy = [helpId, errorId].filter(Boolean).join(" ") || undefined;
   return <div className="field"><label htmlFor={id}>{label}{required ? " *" : ""}</label>
-    {attribute.name === "fonasaSegment" ? <Dropdown inputId={id} pt={dropdownA11y(label, describedBy)} value={value ?? ""} options={["A", "B", "C", "D"]} placeholder="Seleccione" aria-required={required} invalid={Boolean(error)} onChange={(event) => onChange(event.value)} /> : conceptUuid ? <Dropdown inputId={id} pt={dropdownA11y(label, describedBy)} aria-required={required} invalid={Boolean(error)} value={value ?? ""} options={(answers.data ?? []).map(answer => ({ ...answer, display: patientCatalogLabel(answer.display ?? "") }))} optionLabel="display" optionValue="uuid" loading={answers.isLoading} virtualScrollerOptions={(answers.data?.length ?? 0) > 50 ? { itemSize: 44 } : undefined} {...searchableDropdown(label, "display")} onChange={(event) => onChange(event.value)} />
+    {attribute.name === "fonasaSegment" ? <Dropdown inputId={id} pt={dropdownA11y(label, describedBy)} value={value ?? ""} options={["A", "B", "C", "D"]} placeholder="Seleccione" aria-required={required} invalid={Boolean(error)} onChange={(event) => onChange(event.value)} /> : conceptUuid ? <Dropdown inputId={id} pt={dropdownA11y(label, describedBy)} aria-required={required} invalid={Boolean(error)} value={value ?? ""} options={(answers.data ?? []).map(answer => ({ ...answer, display: patientCatalogLabel(answer.display ?? "") }))} optionLabel="display" optionValue="uuid" loading={answers.isLoading} virtualScrollerOptions={(answers.data?.length ?? 0) > 500 ? { itemSize: 44 } : undefined} {...searchableDropdown(label, "display")} onChange={(event) => onChange(event.value)} />
       : format.includes("date") ? <InputText id={id} type="date" aria-required={required} aria-invalid={Boolean(error)} aria-describedby={describedBy} value={String(value ?? "")} onChange={(event) => onChange(event.target.value)} />
         : format.includes("boolean") ? <div><Checkbox inputId={id} checked={Boolean(value)} onChange={(event) => onChange(Boolean(event.checked))} /> <span>Sí</span></div>
           : <InputText id={id} maxLength={attribute.name === "addressNumber" ? 20 : undefined} aria-required={required} aria-invalid={Boolean(error)} aria-describedby={describedBy} value={String(value ?? "")} onChange={(event) => onChange(event.target.value)} />}
@@ -151,13 +165,27 @@ function DynamicAttributeField({ attribute, label, value, requiredByConfig = fal
   </div>;
 }
 
-function HierarchyAddressField({ level, value, error, onChange, onSelect }: { level: AddressLevel; value: string; error?: string; onChange(value: string): void; onSelect(entry: AddressEntry): void }) {
+function HierarchyAddressField({ level, value, error, parentUuid, onChange, onSelect }: { level: AddressLevel; value: string; error?: string; parentUuid?: string; onChange(value: string): void; onSelect(entry: AddressEntry): void }) {
   const [suggestions, setSuggestions] = useState<AddressEntry[]>([]);
-  const complete = async (event: AutoCompleteCompleteEvent) => setSuggestions(event.query.trim().length < 2 ? [] : await searchAddressEntries(level.addressField, event.query));
+  const [searchError, setSearchError] = useState(false);
+  const searchVersion = useRef(0);
+  const complete = async (event: AutoCompleteCompleteEvent) => {
+    const version = ++searchVersion.current;
+    setSearchError(false);
+    try {
+      const results = event.query.trim().length < 2 ? [] : await searchAddressEntries(level.addressField, event.query, parentUuid);
+      if (version === searchVersion.current) setSuggestions(results);
+    } catch {
+      if (version === searchVersion.current) {
+        setSuggestions([]);
+        setSearchError(true);
+      }
+    }
+  };
   const id = `address-${level.addressField}`;
   const helpId = `${id}-help`;
   const errorId = error ? `${id}-error` : undefined;
-  return <div className="field"><label htmlFor={id}>{level.name}{level.required ? " *" : ""}</label><AutoComplete inputId={id} value={value} suggestions={suggestions} field="name" minLength={2} delay={250} forceSelection emptyMessage="No se encontraron direcciones" aria-required={level.required} aria-invalid={Boolean(error)} aria-describedby={[helpId, errorId].filter(Boolean).join(" ")} completeMethod={(event) => void complete(event)} onChange={(event) => onChange(typeof event.value === "string" ? event.value : event.value?.name ?? "")} onSelect={(event) => onSelect(event.value as AddressEntry)} dropdown={false} /><small id={helpId}>Escriba al menos 2 caracteres y seleccione una opción de la jerarquía.</small>{error && <small id={errorId} className="field-error">{error}</small>}</div>;
+  return <div className="field"><label htmlFor={id}>{level.name}{level.required ? " *" : ""}</label><AutoComplete inputId={id} value={value} suggestions={suggestions} field="name" minLength={2} delay={250} forceSelection emptyMessage="No se encontraron direcciones" aria-required={level.required} aria-invalid={Boolean(error || searchError)} aria-describedby={[helpId, errorId, searchError ? `${id}-search-error` : undefined].filter(Boolean).join(" ")} completeMethod={(event) => void complete(event)} onChange={(event) => onChange(typeof event.value === "string" ? event.value : event.value?.name ?? "")} onSelect={(event) => onSelect(event.value as AddressEntry)} dropdown={false} /><small id={helpId}>Escriba al menos 2 caracteres y seleccione una opción de la jerarquía.</small>{searchError && <small id={`${id}-search-error`} role="alert" className="field-error">No fue posible consultar las direcciones. Vuelva a escribir para reintentar.</small>}{error && <small id={errorId} className="field-error">{error}</small>}</div>;
 }
 
 function PlainAddressField({ level, value, error, onChange }: { level: AddressLevel; value: string; error?: string; onChange(value: string): void }) {
@@ -198,6 +226,10 @@ function AdditionalIdentifierField({ type, value, fieldKey, metadataConfig, help
 
 function RelationshipRow({ index, relationship, relationshipTypes, typeMap, onChange, onRemove }: { index: number; relationship: PatientFormValues["relationships"][number]; relationshipTypes: Reference[]; typeMap: RegistrationConfig["relationshipTypeMap"]; onChange(value: PatientFormValues["relationships"][number]): void; onRemove(): void }) {
   const [suggestions, setSuggestions] = useState<Reference[]>([]);
+  const directionalTypes = relationshipTypes.map(type => {
+    const label = type[relationship.patientIsA === false ? "bIsToA" : "aIsToB"];
+    return { ...type, display: typeof label === "string" && label ? label : type.display };
+  });
   const selectedType = relationshipTypes.find((type) => type.uuid === relationship.relationshipTypeUuid);
   const relationName = selectedType?.name ?? selectedType?.display ?? "";
   const target = typeMap[relationName] ?? "patient";
@@ -206,13 +238,13 @@ function RelationshipRow({ index, relationship, relationshipTypes, typeMap, onCh
     setSuggestions(target === "provider" ? await searchProviders(event.query) : await searchPersons(event.query));
   };
   return <div className="toolbar relationship-row">
-    <Dropdown aria-label={`Tipo de relación ${index + 1}`} pt={dropdownA11y(`Tipo de relación ${index + 1}`)} value={relationship.relationshipTypeUuid} options={relationshipTypes} optionLabel="display" optionValue="uuid" placeholder="Tipo de relación" {...searchableDropdown("tipo de relación", "display,name,aIsToB,bIsToA")} onChange={(event) => onChange({ ...relationship, relationshipTypeUuid: String(event.value), personUuid: "", personDisplay: "" })} />
+    <Dropdown aria-label={`Tipo de relación ${index + 1}`} pt={dropdownA11y(`Tipo de relación ${index + 1}`)} value={relationship.relationshipTypeUuid} options={directionalTypes} optionLabel="display" optionValue="uuid" placeholder="Tipo de relación" {...searchableDropdown("tipo de relación", "display,name,aIsToB,bIsToA")} onChange={(event) => onChange({ ...relationship, relationshipTypeUuid: String(event.value), personUuid: "", personDisplay: "" })} />
     <AutoComplete aria-label={`Persona relacionada ${index + 1}`} value={relationship.personDisplay ?? relationship.personUuid} suggestions={suggestions} field="display" placeholder={target === "provider" ? "Buscar proveedor" : "Buscar paciente"} minLength={2} delay={250} forceSelection emptyMessage={target === "provider" ? "No se encontraron proveedores" : "No se encontraron pacientes"} completeMethod={(event) => void complete(event)} onChange={(event) => onChange({ ...relationship, personDisplay: typeof event.value === "string" ? event.value : event.value?.display ?? "", personUuid: typeof event.value === "string" ? "" : event.value?.uuid ?? "" })} onSelect={(event) => { const person = event.value as Reference; onChange({ ...relationship, personUuid: person.uuid, personDisplay: person.display ?? person.name ?? person.uuid }); }} />
     <Button type="button" icon="pi pi-trash" severity="danger" text aria-label="Quitar relación" onClick={onRemove} />
   </div>;
 }
 
-export function PatientForm({ initial, activeLocationUuid, identifierTypes, attributeTypes = [], relationshipTypes = [], addressLevels = [], config, workflow, onSave, onGenerateId, saveDisabledReason, allowDuplicateOverride = true }: Props) {
+export function PatientForm({ initial, initialMpiIdentity, onMpiDemographicsHandled, activeLocationUuid, identifierTypes, mpiIdentifierMap = [], attributeTypes = [], relationshipTypes = [], addressLevels = [], config, workflow, onSave, onGenerateId, saveDisabledReason, allowDuplicateOverride = true, identityOnly = false }: Props) {
   useRegistrationTranslations();
   const { t } = useTranslation();
   const printOptions = config?.printOptions.length ? config.printOptions : fallbackPrintOptions;
@@ -261,6 +293,16 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
   const form = useForm<PatientFormValues>({ resolver: zodResolver(schema), defaultValues: { givenName: "", familyName: "", gender: "", relationships: [], dead: false, birthDateEstimated: false, ...initial, ageYears: initial?.ageYears ?? initialAge?.years, ageMonths: initial?.ageMonths ?? initialAge?.months, ageDays: initial?.ageDays ?? initialAge?.days, identifierTypeUuid: initial?.identifierTypeUuid || initialIdentifierType?.uuid, identifierSourceUuid: initial?.identifierSourceUuid || initialIdentifierSource?.uuid, identifierPrefix: initial?.identifierPrefix || initialPrefix, identifierSuffix: initial?.identifierSuffix ?? identifierSuffix(initial?.identifier, initialPrefix), additionalIdentifiers: initialAdditionalIdentifiers, attributes: { ...defaultAttributes, ...initial?.attributes } } });
   const { register, control, getValues, handleSubmit, setValue, formState: { errors, isSubmitting } } = form;
   const patient = useWatch({ control }) as PatientFormValues;
+  const nationality = attributeTypes.find(type => (type.name ?? type.display) === "nationality");
+  const nationalityConceptUuid = nationality?.concept?.uuid;
+  const nationalityCatalog = useQuery({ queryKey: ["concept-answers", nationalityConceptUuid], queryFn: () => getConceptAnswers(nationalityConceptUuid!), enabled: Boolean(nationalityConceptUuid), staleTime: PATIENT_ATTRIBUTE_CATALOG_STALE_TIME_MS });
+  const carePolicy = usePatientCarePolicy(initial?.uuid);
+  const deceasedForCare = Boolean(patient.dead || carePolicy.data?.dead);
+  const [emergencyReason, setEmergencyReason] = useState("");
+  const currentRun = runFromForm(patient, identifierTypes);
+  const mpiLookupNip = initial?.uuid ? nipForMpiDemographics(initial, patient, identifierTypes, mpiIdentifierMap) : undefined;
+  const mpiLookupRun = initial?.uuid ? runForMpiDemographics(initial, patient, identifierTypes) : undefined;
+  const [selectedAddressEntries, setSelectedAddressEntries] = useState<Partial<Record<AddressKey, AddressEntry>>>({});
   const relationships = useWatch({ control, name: "relationships" }) ?? [];
   const additionalIdentifiers = useWatch({ control, name: "additionalIdentifiers" }) ?? [];
   const selectedIdentifierType = identifierTypes.find((type) => type.uuid === patient.identifierTypeUuid);
@@ -311,10 +353,12 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
     return config.repeatableExtraIdentifierTypes.includes(name) || !additionalIdentifiers.some((identifier) => identifier.identifierTypeUuid === type.uuid && identifier.voided !== true);
   });
 
+  const focusRequest = useRef(0);
   const showErrorSummary = (message: string, summary = "Revise el formulario") => {
+    const request = ++focusRequest.current;
     setSaveError(message);
     toastRef.current?.show({ severity: "error", summary, detail: message, life: 6000 });
-    window.requestAnimationFrame(() => errorSummaryRef.current?.focus());
+    window.requestAnimationFrame(() => { if (request === focusRequest.current) errorSummaryRef.current?.focus(); });
   };
   const fileToImage = (file?: File) => {
     if (!file) return;
@@ -334,7 +378,12 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
     for (const attribute of attributeTypes) {
       const value = values.attributes[attribute.uuid];
       if ((attribute.required === true || config?.mandatoryAttributeNames.includes(attributeName(attribute))) && (value === undefined || value === null || String(value).trim() === "")) messages[attribute.uuid] = "Obligatorio";
+      if (attributeName(attribute) === "nationality" && (attribute.required === true || config?.mandatoryAttributeNames.includes("nationality"))) {
+        const selected = nationalityCatalog.data?.find(answer => answer.uuid === value);
+        if (selected && nationalityAnswerCode(selected) === "999") messages[attribute.uuid] = "Seleccione una nacionalidad conocida; MPI informó un dato desconocido (999).";
+      }
     }
+    if (values.dead && values.deathDate && (!mpiDeathDate(values.deathDate) || values.deathDate > isoFromDate(new Date()) || Boolean(values.birthDate && values.deathDate < values.birthDate))) messages.deathDate = "Ingrese una fecha de defunción válida, posterior o igual al nacimiento y no futura.";
     if (config?.isLastNameMandatory && !values.familyName.trim()) messages.familyName = "Obligatorio";
     if (config?.isSecondLastNameMandatory && !values.familyName2?.trim()) messages.familyName2 = "Obligatorio";
     const identifier = values.identifier || composeIdentifier(values.identifierPrefix, values.identifierSuffix ?? "");
@@ -376,6 +425,7 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
     return errorKeys.length === 0;
   };
   const submit = async (values: PatientFormValues, jumpAccepted: boolean, intent: RegistrationSubmitIntent) => {
+    if (identityOnly && intent.kind !== "save") return;
     setSaveError("");
     const attributes = { ...values.attributes };
     const composedIdentifier = composeIdentifier(values.identifierPrefix, values.identifierSuffix ?? "") || values.identifier || undefined;
@@ -400,9 +450,22 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
     }
   };
   const applyHierarchy = (currentField: AddressKey, entry: AddressEntry) => {
-    setValue(currentField, entry.name);
-    let parent = entry.parent;
-    while (parent) { if (parent.addressField && addressFieldLayout.some((level) => level.addressField === parent?.addressField)) setValue(parent.addressField as AddressKey, parent.name); parent = parent.parent; }
+    const path = addressSelectionPath(addressLevels, currentField, entry);
+    Object.entries(path).forEach(([field, selected]) => setValue(field as AddressKey, selected.name));
+    setSelectedAddressEntries((current) => ({ ...current, ...path }));
+  };
+  const changeAddress = (field: AddressKey, value: string) => {
+    setValue(field, value);
+    if (value === patient[field]) return;
+    const index = addressLevels.findIndex((level) => level.addressField === field);
+    const children = addressLevels.slice(index + 1).filter((level) => addressFieldLayout.some((candidate) => candidate.addressField === level.addressField && candidate.strictHierarchy));
+    children.forEach((level) => setValue(level.addressField as AddressKey, ""));
+    setSelectedAddressEntries((current) => {
+      const next = { ...current };
+      delete next[field];
+      children.forEach((level) => { delete next[level.addressField as AddressKey]; });
+      return next;
+    });
   };
   const changeIdentifierType = (typeUuid: string) => {
     const type = identifierTypes.find((item) => item.uuid === typeUuid);
@@ -444,6 +507,10 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
     setValue("ageDays", age.days);
   };
   const changeEstimatedAge = (field: keyof PatientAge, value?: number) => {
+    const formField = field === "years" ? "ageYears" : field === "months" ? "ageMonths" : "ageDays";
+    // InputNumber also reports its initial/blurred value. Only an actual edit
+    // to the age may replace an exact birth date with an estimated one.
+    if (getValues(formField) === value) return;
     const age = {
       years: field === "years" ? value : patient.ageYears,
       months: field === "months" ? value : patient.ageMonths,
@@ -468,12 +535,14 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
     showErrorSummary("Revise los campos destacados antes de guardar el paciente.");
   };
   const requestSave = (intent: RegistrationSubmitIntent, jumpAccepted = false) => {
+    if (intent.kind === "startVisit" && deceasedForCare) intent = { ...intent, deceasedEmergencyReason: emergencyReason };
     void handleSubmit((values) => submit(values, jumpAccepted, intent), handleInvalidForm)();
   };
   const changeStep = (nextStep: number) => {
+    const request = ++focusRequest.current;
     const boundedStep = Math.max(0, Math.min(LAST_PATIENT_FORM_STEP, nextStep));
     setActiveStep(boundedStep);
-    window.requestAnimationFrame(() => document.getElementById(["patient-identification-title", "patient-address-title", "patient-additional-title"][boundedStep] ?? "")?.focus());
+    window.requestAnimationFrame(() => { if (request === focusRequest.current) document.getElementById(["patient-identification-title", "patient-address-title", "patient-additional-title"][boundedStep] ?? "")?.focus(); });
   };
   const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -498,6 +567,15 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
     <Toast ref={toastRef} position="top-right" />
     {saveError && <div ref={errorSummaryRef} role="alert" tabIndex={-1} className="error-banner patient-form-error-summary"><i className="pi pi-exclamation-circle" aria-hidden="true" /><span>{saveError}</span></div>}
     {saveDisabledReason && <div role="status" className="warning-banner">{saveDisabledReason}</div>}
+    {patient.dead && !carePolicy.data?.dead && <div role="status" className="warning-banner"><strong>Paciente fallecido.</strong> {patient.deathDate ? `Fecha de defunción: ${patient.deathDate}.` : "Fecha de defunción no informada."}</div>}
+
+    {deceasedForCare && initial?.uuid && carePolicy.data?.canRegisterEmergency && <div className="field"><label htmlFor="deceased-emergency-reason">Motivo del ingreso de Urgencia</label><InputText id="deceased-emergency-reason" value={emergencyReason} maxLength={500} onChange={event => setEmergencyReason(event.target.value)} aria-describedby="deceased-emergency-help" /><small id="deceased-emergency-help">Entre 10 y 500 caracteres. Sólo habilita el tipo de visita de Urgencia configurado y autorizado por el servidor.</small></div>}
+    {initial?.uuid && mpiAdmissionMode === "integrated" && (Boolean(mpiLookupRun && validateChileRun(mpiLookupRun)) || mpiLookupNip) && <MpiDemographicsReview key={mpiLookupNip ? `NIP:${mpiLookupNip.value}` : mpiLookupRun} identifier={mpiLookupNip} run={mpiLookupRun ?? mpiLookupNip!.value} current={patient} attributeTypes={attributeTypes} initialPatient={initialMpiIdentity?.patient} onHandled={onMpiDemographicsHandled} fromLegacyIdentifier={!currentRun && !mpiLookupNip} onApply={patch => {
+      if (patch.attributes) for (const [uuid, value] of Object.entries(patch.attributes)) setValue(`attributes.${uuid}`, value, { shouldDirty: true });
+      if (patch.dead !== undefined) setValue("dead", patch.dead, { shouldDirty: true });
+      if (patch.deathDate !== undefined) setValue("deathDate", patch.deathDate, { shouldDirty: true });
+      if (patch.causeOfDeathNonCoded !== undefined) setValue("causeOfDeathNonCoded", patch.causeOfDeathNonCoded, { shouldDirty: true });
+    }} />}
     <nav className="panel patient-form-steps" aria-label="Etapas del registro del paciente">
       <Steps model={PATIENT_FORM_STEPS} activeIndex={activeStep} readOnly={false} onSelect={(event) => changeStep(event.index)} pt={{ menu: { "aria-label": "Etapas del registro del paciente" } }} />
       <div className="patient-progress-summary" aria-live="polite"><span>Paso {activeStep + 1} de {PATIENT_FORM_STEPS.length}</span><strong>{PATIENT_FORM_STEPS[activeStep]?.label}</strong></div>
@@ -510,7 +588,7 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
         <div className="patient-profile-grid">
         <fieldset className="field patient-name-group"><legend>Nombre legal del paciente <span aria-hidden="true">*</span></legend><div className="patient-name-inputs"><label className="patient-subfield" htmlFor="givenName"><span>Nombres *</span><InputText id="givenName" aria-label="Nombres" placeholder="Ej. Juan" aria-invalid={Boolean(errors.givenName || configuredErrors.givenName)} {...register("givenName")} /></label>{config?.showMiddleName !== false && <label className="patient-subfield" htmlFor="middleName"><span>Segundo nombre</span><InputText id="middleName" aria-label="Segundo nombre" placeholder="Ej. Carlos" {...register("middleName")} /></label>}{config?.showLastName !== false && <label className="patient-subfield" htmlFor="familyName"><span>Primer apellido{config?.isLastNameMandatory ? " *" : ""}</span><InputText id="familyName" aria-label="Primer apellido" placeholder="Ej. Mardones" aria-invalid={Boolean(errors.familyName || configuredErrors.familyName)} {...register("familyName")} /></label>}{config?.showSecondLastName && <label className="patient-subfield" htmlFor="familyName2"><span>Segundo apellido{config?.isSecondLastNameMandatory ? " *" : ""}</span><InputText id="familyName2" aria-label="Segundo apellido" placeholder="Ej. Montiel" aria-invalid={Boolean(errors.familyName2 || configuredErrors.familyName2)} {...register("familyName2")} /></label>}</div><small className="field-error">{errors.givenName?.message ?? configuredErrors.givenName ?? errors.familyName?.message ?? configuredErrors.familyName ?? errors.familyName2?.message ?? configuredErrors.familyName2}</small></fieldset>
         {attributeLayout.localNames.length === 3 && <fieldset className="field patient-name-group"><legend>Nombre social</legend><div className="patient-name-inputs">{attributeLayout.localNames.map((attribute) => { const label = translatedAttributeLabel(attribute); return <label className="patient-subfield" key={attribute.uuid} htmlFor={`social-name-${attribute.uuid}`}><span>{label}</span><InputText id={`social-name-${attribute.uuid}`} placeholder={label} value={String(patient.attributes?.[attribute.uuid] ?? "")} onChange={(event) => setValue(`attributes.${attribute.uuid}`, event.target.value)} /></label>; })}</div></fieldset>}
-        <div className="field"><label htmlFor="gender">Género *</label><Dropdown inputId="gender" pt={dropdownA11y("Género", errors.gender ? "gender-error" : undefined)} aria-required invalid={Boolean(errors.gender)} value={patient.gender} options={[{ label: "Femenino", value: "F" }, { label: "Masculino", value: "M" }, { label: "Otro", value: "O" }, { label: "Desconocido", value: "U" }]} placeholder="Seleccione género" checkmark onChange={(event) => setValue("gender", String(event.value), { shouldValidate: true })} />{errors.gender && <small id="gender-error" className="field-error">{errors.gender.message}</small>}</div>
+        <div className="field"><label htmlFor="gender">Sexo registral *</label><Dropdown inputId="gender" pt={dropdownA11y("Sexo registral", errors.gender ? "gender-error" : undefined)} aria-required invalid={Boolean(errors.gender)} value={patient.gender} options={[{ label: "Femenino", value: "F" }, { label: "Masculino", value: "M" }, { label: "Otro", value: "O" }, { label: "Desconocido", value: "U" }]} placeholder="Seleccione sexo registral" checkmark onChange={(event) => setValue("gender", String(event.value), { shouldValidate: true })} />{errors.gender && <small id="gender-error" className="field-error">{errors.gender.message}</small>}</div>
         <div className="field"><label>Edad estimada</label><div className="age-inputs"><InputGroup><InputGroupAddon>Años</InputGroupAddon><InputNumber inputId="ageYears" aria-label="Años" value={patient.ageYears} onValueChange={(event) => changeEstimatedAge("years", event.value ?? undefined)} min={0} max={120} useGrouping={false} /></InputGroup><InputGroup><InputGroupAddon>Meses</InputGroupAddon><InputNumber inputId="ageMonths" aria-label="Meses" value={patient.ageMonths} onValueChange={(event) => changeEstimatedAge("months", event.value ?? undefined)} min={0} max={12} useGrouping={false} /></InputGroup><InputGroup><InputGroupAddon>Días</InputGroupAddon><InputNumber inputId="ageDays" aria-label="Días" value={patient.ageDays} onValueChange={(event) => changeEstimatedAge("days", event.value ?? undefined)} min={0} max={31} useGrouping={false} /></InputGroup></div><small>Al ingresar la edad se calculará una fecha estimada.</small><small className="field-error">{errors.ageYears?.message ?? errors.ageMonths?.message ?? errors.ageDays?.message}</small></div>
         <div className="field"><label htmlFor="birthDate">Fecha de nacimiento</label><Calendar inputId="birthDate" pt={{ input: { "aria-describedby": errors.birthDate ? "birthDate-error" : undefined } }} value={dateFromIso(patient.birthDate)} onChange={(event) => changeBirthDate(event.value instanceof Date ? event.value : null)} dateFormat="dd/mm/yy" maxDate={new Date()} showIcon showButtonBar readOnlyInput placeholder="DD/MM/AAAA" invalid={Boolean(errors.birthDate)} /><div className="checkbox-row"><Checkbox inputId="birthDateEstimated" checked={patient.birthDateEstimated ?? false} onChange={(event) => setValue("birthDateEstimated", Boolean(event.checked))} /><label htmlFor="birthDateEstimated">Fecha estimada</label></div>{errors.birthDate && <small id="birthDate-error" className="field-error">{errors.birthDate.message}</small>}</div>
         {config?.showBirthTime && <div className="field"><label htmlFor="birthTime">Hora de nacimiento</label><Calendar inputId="birthTime" value={dateFromTime(patient.birthTime)} onChange={(event) => setValue("birthTime", event.value instanceof Date ? timeFromDate(event.value) : "")} timeOnly hourFormat="24" showIcon readOnlyInput placeholder="HH:MM" /></div>}
@@ -523,7 +601,7 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
       <section className="panel patient-profile-panel" aria-labelledby="patient-address-title">
         <div className="patient-section-heading"><div><span>Paso 2</span><h2 id="patient-address-title" tabIndex={-1}>Información de dirección</h2><p>Los campos con búsqueda jerárquica deben seleccionarse desde las sugerencias.</p></div><i className="pi pi-map-marker" aria-hidden="true" /></div>
         <p className="patient-step-help"><i className="pi pi-info-circle" aria-hidden="true" /> Complete la dirección siguiendo el orden de la jerarquía configurada.</p>
-        <div className="patient-profile-grid">{addressFieldLayout.map((level) => { const field: AddressKey = level.addressField; const props = { level, value: String(patient[field] ?? ""), error: configuredErrors[field], onChange: (value: string) => setValue(field, value) }; return level.strictHierarchy ? <HierarchyAddressField key={field} {...props} onSelect={(entry) => applyHierarchy(field, entry)} /> : <PlainAddressField key={field} {...props} />; })}</div>
+        <div className="patient-profile-grid">{addressFieldLayout.map((level) => { const field: AddressKey = level.addressField; const props = { level, value: String(patient[field] ?? ""), error: configuredErrors[field], onChange: (value: string) => changeAddress(field, value) }; const parentField = addressLevels[addressLevels.findIndex((candidate) => candidate.addressField === field) - 1]?.addressField as AddressKey | undefined; return level.strictHierarchy ? <HierarchyAddressField key={field} {...props} parentUuid={parentField ? selectedAddressEntries[parentField]?.uuid ?? undefined : undefined} onSelect={(entry) => applyHierarchy(field, entry)} /> : <PlainAddressField key={field} {...props} />; })}</div>
         {addressNumberAttribute && !config?.hiddenAttributeNames.includes("addressNumber") && <div className="patient-profile-grid">{renderPatientAttribute(addressNumberAttribute)}</div>}
       </section>
     </div>
@@ -538,7 +616,7 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
       </section>
       {attributeLayout.configuredSections.filter((section) => (section.config.title || section.config.translationKey) && (section.config.key !== "isapreInstitution" || isIsapre)).map((section) => { const hasValue = section.attributes.some((attribute) => patient.attributes?.[attribute.uuid] !== undefined && patient.attributes?.[attribute.uuid] !== ""); const title = section.config.translationKey ? plainTranslation(t(section.config.translationKey, { defaultValue: section.config.title ?? "Información Adicional del Paciente" })) : plainTranslation(t("REGISTRATION_TITLE_ADDITIONAL_PATIENT", { defaultValue: "Información Adicional del Paciente" })); return <CollapsiblePatientSection title={title} key={section.config.key} initiallyOpen={section.config.expanded || hasValue}><div className="patient-profile-grid">{section.attributes.map(renderPatientAttribute)}</div></CollapsiblePatientSection>; })}
       {relationshipTypes.length > 0 && <CollapsiblePatientSection title="Relaciones" initiallyOpen={relationships.length > 0}>{relationships.map((relationship, index) => <RelationshipRow key={`${index}-${relationship.relationshipTypeUuid}`} index={index} relationship={relationship} relationshipTypes={relationshipTypes} typeMap={config?.relationshipTypeMap ?? {}} onChange={(value) => setValue(`relationships.${index}`, value)} onRemove={() => { if (relationship.relationshipUuid) setRemovedRelationships((current) => [...current, { ...relationship, voided: true }]); setValue("relationships", relationships.filter((_, itemIndex) => itemIndex !== index)); }} />)}<Button type="button" text icon="pi pi-plus" label="Agregar relación" onClick={() => setValue("relationships", [...getValues("relationships"), { relationshipTypeUuid: "", personUuid: "", personDisplay: "" }])} /></CollapsiblePatientSection>}
-      <CollapsiblePatientSection title="Información de fallecimiento" initiallyOpen={patient.dead}><label htmlFor="dead"><Checkbox inputId="dead" checked={patient.dead ?? false} onChange={(event) => setValue("dead", Boolean(event.checked))} /> Paciente fallecido</label>{patient.dead && <div className="patient-profile-grid"><div className="field"><label htmlFor="deathDate">Fecha de fallecimiento</label><InputText id="deathDate" type="date" {...register("deathDate")} /></div><div className="field"><label htmlFor="causeOfDeathUuid">UUID causa de fallecimiento</label><InputText id="causeOfDeathUuid" {...register("causeOfDeathUuid")} /></div></div>}</CollapsiblePatientSection>
+      <CollapsiblePatientSection title="Información de fallecimiento" initiallyOpen={patient.dead}><label htmlFor="dead"><Checkbox inputId="dead" checked={patient.dead ?? false} onChange={(event) => setValue("dead", Boolean(event.checked))} /> Paciente fallecido</label>{patient.dead && <div className="patient-profile-grid"><div className="field"><label htmlFor="deathDate">Fecha de fallecimiento</label><InputText id="deathDate" type="date" aria-invalid={Boolean(configuredErrors.deathDate)} aria-describedby={configuredErrors.deathDate ? "deathDate-error" : undefined} {...register("deathDate")} />{configuredErrors.deathDate && <small id="deathDate-error" className="field-error">{configuredErrors.deathDate}</small>}</div><div className="field"><label htmlFor="causeOfDeathUuid">UUID causa de fallecimiento</label><InputText id="causeOfDeathUuid" {...register("causeOfDeathUuid")} /></div><div className="field"><label htmlFor="causeOfDeathNonCoded">Causa de fallecimiento no codificada</label><InputText id="causeOfDeathNonCoded" aria-describedby="mpi-death-cause-help" {...register("causeOfDeathNonCoded")} /><small id="mpi-death-cause-help">MPI informa la condición y fecha de fallecimiento. Si no informa causa, se deja constancia sin atribuir una causa médica.</small></div></div>}</CollapsiblePatientSection>
     </div>
 
     {duplicate && <div className="error-banner" role="alert">El servidor detectó una posible duplicación. Revise nombre, fecha de nacimiento e identificador antes de confirmar. <Button type="button" severity="danger" label="Confirmar duplicado" disabled={Boolean(saveDisabledReason)} onClick={() => requestSave(duplicateIntent, true)} /></div>}
@@ -553,9 +631,9 @@ export function PatientForm({ initial, activeLocationUuid, identifierTypes, attr
         <Button type="button" outlined label={plainTranslation(t("registrationPrintAction", { defaultValue: "Imprimir" }))} icon="pi pi-print" onClick={() => { setShowPrint(true); window.setTimeout(() => window.print(), 50); }} />
       </div>
       <div className="patient-registration-save-actions">
-        {workflow?.action?.intent.kind === "startVisit" && workflow.visitTypes.length > 1 && <Dropdown className="patient-registration-visit-type" aria-label="Tipo de visita" pt={dropdownA11y("Tipo de visita")} value={workflow.selectedVisitTypeUuid} options={workflow.visitTypes} optionLabel="display" optionValue="uuid" {...searchableDropdown("tipo de visita", "display,name")} onChange={(event) => workflow.setSelectedVisitTypeUuid(String(event.value))} />}
-        {workflow?.action && <Button type="button" label={workflowLabel} icon={workflow.action.icon} loading={isSubmitting || workflow.loading} disabled={workflow.action.disabled || Boolean(saveDisabledReason)} onClick={() => requestSave(workflow.action!.intent)} />}
-        <Button type="button" label={plainTranslation(t("REGISTRATION_LABEL_SAVE", { defaultValue: t("registrationSaveAction", { defaultValue: "Guardar paciente" }) }))} icon="pi pi-save" loading={isSubmitting} disabled={Boolean(saveDisabledReason)} onClick={() => requestSave({ kind: "save" })} />
+        {!identityOnly && workflow?.action?.intent.kind === "startVisit" && workflow.visitTypes.length > 1 && <Dropdown className="patient-registration-visit-type" aria-label="Tipo de visita" pt={dropdownA11y("Tipo de visita")} value={workflow.selectedVisitTypeUuid} options={workflow.visitTypes} optionLabel="display" optionValue="uuid" {...searchableDropdown("tipo de visita", "display,name")} onChange={(event) => workflow.setSelectedVisitTypeUuid(String(event.value))} />}
+        {!identityOnly && workflow?.action && <Button type="button" label={workflowLabel} icon={workflow.action.icon} loading={isSubmitting || workflow.loading} disabled={workflow.action.disabled || Boolean(saveDisabledReason) || Boolean(deceasedForCare && workflow.action.intent.kind === "startVisit" && (!initial?.uuid || !carePolicy.data?.canRegisterEmergency || workflow.action.intent.visitTypeUuid !== carePolicy.data.emergencyVisitTypeUuid || emergencyReason.trim().length < 10))} onClick={() => requestSave(workflow.action!.intent)} />}
+        <Button type="button" label={identityOnly ? "Guardar identidad sin iniciar atención" : plainTranslation(t("REGISTRATION_LABEL_SAVE", { defaultValue: t("registrationSaveAction", { defaultValue: "Guardar paciente" }) }))} icon="pi pi-save" loading={isSubmitting} disabled={Boolean(saveDisabledReason)} onClick={() => requestSave({ kind: "save" })} />
       </div>
     </footer>}
     {showPrint && <PatientPrint templateUrl={template} patient={patient} />}

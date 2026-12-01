@@ -11,8 +11,12 @@ async function setup(page: Page, candidates: unknown[] = [], manager = false) {
   const json = (body: unknown) => ({ contentType: "application/json", body: JSON.stringify(body) });
   // Every clinical/national request is intercepted; synthetic RUNs cannot leave this test.
   await page.route("**/openmrs/**", route => route.fulfill({ status: 404, ...json({}) }));
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/care-policy?*", route => route.fulfill(json({
+    patientUuid, dead: false, deathDate: null, emergencyVisitTypeUuid: "", reasonAttributeTypeUuid: "",
+    canRegisterEmergency: false, guardedServices: [],
+  })));
   await page.route("**/openmrs/ws/rest/v1/session**", route => route.fulfill(json({ authenticated: true, user: { uuid: "user-1", display: "superman" }, sessionLocation: { uuid: "location-1", display: "HCSBA" } })));
-  await page.route("**/openmrs/ws/rest/v1/user**", route => route.fulfill(json({ results: [{ uuid: "user-1", username: "superman", privileges: [{ name: "app:registration" }, ...(manager ? [{ name: "Manage MPI Identity Reviews" }] : [])], roles: [] }] })));
+  await page.route("**/openmrs/ws/rest/v1/user**", route => route.fulfill(json({ results: [{ uuid: "user-1", username: "superman", privileges: [{ name: "app:registration" }, { name: "Edit Patients" }, ...(manager ? [{ name: "Manage MPI Identity Reviews" }] : [])], roles: [] }] })));
   for (const resource of ["provider", "location", "personattributetype", "relationshiptype", "visittype", "visit"]) {
     await page.route(`**/openmrs/ws/rest/v1/${resource}**`, route => route.fulfill(json({ results: resource === "location" ? [{ uuid: "location-1", display: "HCSBA" }]
       : resource === "provider" ? [{ uuid: "provider-1", display: "Operador de prueba", retired: false, attributes: [] }] : [] })));

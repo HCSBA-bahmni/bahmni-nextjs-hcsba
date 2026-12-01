@@ -15,6 +15,27 @@ function show(p = props()) {
 }
 describe("Pabellón history control", () => {
   beforeEach(() => vi.resetAllMocks());
+  it("keeps the request launcher mounted when history finishes loading", async () => {
+    let finishHistory!: (value: PabellonPage) => void;
+    vi.mocked(getPabellonHistory).mockImplementationOnce(() => new Promise(resolve => {
+      finishHistory = resolve;
+    }));
+    show();
+    const launcher = screen.getByRole("button", { name: "Solicitar pabellón" });
+    expect(screen.getByText(/Cargando historial de Pabellón/)).toBeInTheDocument();
+    finishHistory(page());
+    await screen.findByText("261027001");
+    expect(screen.getByRole("button", { name: "Solicitar pabellón" })).toBe(launcher);
+  });
+  it("explains an absent Personas record without requesting an MPI review", async () => {
+    vi.mocked(getPabellonHistory).mockRejectedValueOnce(new PabellonReadError("PERSONAS_NOT_FOUND"));
+    show();
+    expect(await screen.findByText(/Se creará al confirmar su primera solicitud/)).toBeInTheDocument();
+    expect(screen.queryByText(/requiere conciliación/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Solicitar pabellón" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Actualizar consulta" })).toBeEnabled();
+    expect(getPabellonHistory).toHaveBeenCalledTimes(1);
+  });
   it("completes pagination so a current-visit request on a later page is not hidden", async () => {
     const first = page(); first.nextCursor = "OPAQUE-NEXT";
     const next = page();

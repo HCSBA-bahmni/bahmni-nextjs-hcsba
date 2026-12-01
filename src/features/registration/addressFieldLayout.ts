@@ -1,4 +1,4 @@
-import type { AddressLevel } from "@/services/bahmni/address";
+import type { AddressEntry, AddressLevel } from "@/services/bahmni/address";
 
 export type AddressKey = "address1" | "address2" | "address3" | "address4" | "address5" | "address6" | "cityVillage" | "countyDistrict" | "stateProvince" | "postalCode" | "country";
 
@@ -15,6 +15,21 @@ const fallbackLevels: AddressLevel[] = [
 export interface AddressFieldLayout extends AddressLevel {
   addressField: AddressKey;
   strictHierarchy: boolean;
+}
+
+/** The hierarchy endpoint supplies ordered parents without addressField names. */
+export function addressSelectionPath(levels: AddressLevel[], field: AddressKey, entry: AddressEntry): Partial<Record<AddressKey, AddressEntry>> {
+  const result: Partial<Record<AddressKey, AddressEntry>> = {};
+  let index = levels.findIndex((level) => level.addressField === field);
+  let current: AddressEntry | null | undefined = entry;
+  while (current && index >= 0) {
+    const key = current.addressField && addressKeys.has(current.addressField as AddressKey)
+      ? current.addressField as AddressKey : levels[index]!.addressField as AddressKey;
+    if (addressKeys.has(key)) result[key] = current;
+    current = current.parent;
+    index -= 1;
+  }
+  return result;
 }
 
 export function buildAddressFieldLayout(

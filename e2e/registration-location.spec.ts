@@ -1,11 +1,14 @@
 import { expect, test } from "@playwright/test";
 
 test("edit keeps an uncatalogued identifier, repairs its location, and reports server errors in a toast", async ({ page }) => {
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/care-policy?*", r=>r.fulfill({json:{patientUuid:"synthetic",dead:false,emergencyVisitTypeUuid:"urgent",reasonAttributeTypeUuid:"reason",canRegisterEmergency:false,guardedServices:[]}}));
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/consolidations/redirect?*", route => route.fulfill({ json: {} }));
+  await page.route("**/openmrs/mpi-admission-gateway/_identity", (route) => route.fulfill({ json: { enabled: false, identifierMap: [] } }));
   let patientPayload: { patient?: { identifiers?: Array<Record<string, unknown>> } } | undefined;
   await page.setViewportSize({ width: 1366, height: 768 });
 
   await page.route("**/openmrs/ws/rest/v1/session**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ authenticated: true, user: { uuid: "user-1", display: "superman" }, sessionLocation: { uuid: "location-1", display: "HCSBA" } }) }));
-  await page.route("**/openmrs/ws/rest/v1/user**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "user-1", username: "superman", display: "superman", privileges: [], roles: [] }] }) }));
+  await page.route("**/openmrs/ws/rest/v1/user**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "user-1", username: "superman", display: "superman", privileges: [{ name: "Edit Patients" }], roles: [] }] }) }));
   await page.route("**/openmrs/ws/rest/v1/provider**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "provider-1", display: "Super Man", retired: false, attributes: [] }] }) }));
   await page.route("**/openmrs/ws/rest/v1/location**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "location-1", display: "HCSBA" }] }) }));
   await page.route("**/bahmni_config/openmrs/apps/registration/app.json", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ config: { showEnterID: false, hiddenExtraIdentifierTypes: ["CRID MPI"] } }) }));
@@ -59,7 +62,7 @@ test("edit keeps an uncatalogued identifier, repairs its location, and reports s
 
   await saveButton.click();
 
-  expect(patientPayload?.patient?.identifiers).toEqual(expect.arrayContaining([
+  await expect.poll(() => patientPayload?.patient?.identifiers).toEqual(expect.arrayContaining([
     expect.objectContaining({ uuid: "crid-id", identifierType: "crid-type", location: "location-1" }),
   ]));
   await expect(page.locator(".p-toast")).toContainText("Revise el formulario");

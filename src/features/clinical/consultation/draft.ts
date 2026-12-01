@@ -1,4 +1,5 @@
 import { toEncounterWireObservations } from "@/services/bahmni/visits";
+import { dispositionWire } from "@/services/bahmni/disposition";
 import type {
   ClinicalConceptReference,
   ConsultationContextValue,
@@ -313,8 +314,14 @@ function voidedBacteriologyObservationWire(value: unknown): Record<string, unkno
   };
 }
 
-function drugWire(order: ConsultationDrugOrder): Record<string, unknown> {
+function drugWire(order: ConsultationDrugOrder, encounterDate?: string): Record<string, unknown> {
   const nonCodedConcept = conceptReferenceWire(object(order).concept);
+  const start = order.scheduledDate ?? order.effectiveStartDate;
+  // DrugOrderViewModel schedules only dates after the encounter. Sending today's
+  // date-only value backdates it to midnight and invokes retrospective admission.
+  const encounter = new Date(encounterDate ?? Date.now());
+  const encounterDay = `${encounter.getFullYear()}-${String(encounter.getMonth() + 1).padStart(2, "0")}-${String(encounter.getDate()).padStart(2, "0")}`;
+  const scheduledDate = start && start.slice(0, 10) > encounterDay ? start : null;
   return {
     uuid: order.uuid, action: order.action, previousOrderUuid: order.previousOrderUuid,
     careSetting: order.careSetting ?? "OUTPATIENT", orderType: "Drug Order",
@@ -326,7 +333,7 @@ function drugWire(order: ConsultationDrugOrder): Record<string, unknown> {
       administrationInstructions: JSON.stringify({ instructions: order.instructions, additionalInstructions: order.additionalInstructions }),
       quantity: order.quantity, quantityUnits: order.quantityUnits ?? "Unit(s)", numberOfRefills: 0,
     },
-    duration: order.duration, durationUnits: order.durationUnits, scheduledDate: order.scheduledDate ?? order.effectiveStartDate,
+    duration: order.duration, durationUnits: order.durationUnits, scheduledDate,
     autoExpireDate: order.autoExpireDate, effectiveStopDate: order.effectiveStopDate,
     orderReasonConcept: conceptReferenceWire(order.orderReasonConcept), orderReasonText: order.orderReasonNonCoded, dateStopped: order.dateStopped,
     orderGroup: { uuid: order.orderGroupUuid, orderSet: { uuid: order.orderSetUuid } },
@@ -365,11 +372,11 @@ export function buildConsultationEncounterPayload(draft: ConsultationDraft, cont
     encounterTypeUuid,
     extensions: { mdrtbSpecimen: draft.specimens.filter(specimenNeedsSave).map(specimenWire) },
     context: { patientProgramUuid: context.enrollmentUuid },
-    ...(!draft.visitUuid && !context.visit?.uuid ? { visitType: context.mode === "retrospective" ? context.appConfig.visitTypeForRetrospectiveEntries : context.appConfig.defaultVisitType } : {}),
+    visitType: context.mode === "retrospective" ? context.appConfig.visitTypeForRetrospectiveEntries || "OPD" : context.appConfig.defaultVisitType,
     bahmniDiagnoses: draft.diagnoses.filter((item) => item.dirty && hasDiagnosisAnswer(item)).map(diagnosisWire),
     orders: draft.orders.filter((item) => item.dirty || !item.uuid).map(orderWire),
-    drugOrders: draft.drugOrders.filter((item) => item.dirty || !item.uuid).map(drugWire),
-    disposition: draft.disposition,
+    drugOrders: draft.drugOrders.filter((item) => item.dirty || !item.uuid).map((order) => drugWire(order, context.retrospectiveDate ?? draft.encounterDateTime)),
+    disposition: dispositionWire(draft.disposition),
     observations,
   };
 }

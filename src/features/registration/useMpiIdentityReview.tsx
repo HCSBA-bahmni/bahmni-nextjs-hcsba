@@ -68,5 +68,5 @@ export function useMpiIdentityReview(openExisting: (uuid: string) => void) {
       } catch (error) { setSendError(error instanceof Error ? error.message : "No fue posible enviar la revisión."); }
       finally { setSending(false); }
     }} />;
-  return { enabled: capabilities.data?.enabled === true, prepare, dialog };
+  return { enabled: capabilities.data?.enabled === true, identifierMap: capabilities.data?.identifierMap ?? [], prepare, dialog };
 }

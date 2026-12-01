@@ -166,6 +166,20 @@ function codedUuid(value: unknown): string | undefined {
   return typeof value === "object" && value !== null && "uuid" in value ? String((value as { uuid: unknown }).uuid) : typeof value === "string" ? value : undefined;
 }
 
+function codedAnswerForWire(control: Form2Control, value: unknown): NonNullable<Form2Control["concept"]>["answers"][number] {
+  const uuid = codedUuid(value) ?? "";
+  // Runtime ValueSet options carry system/code plus a plain label, just as the
+  // legacy Util.formatConcepts output. Never stringify them as [object Object].
+  if (value && typeof value === "object" && !Array.isArray(value) && "uuid" in value) {
+    const name = "name" in value && typeof value.name === "string" ? value.name : undefined;
+    // The terminology pre-save command only resolves external answers when
+    // codedAnswer.uuid is present (legacy Util.formatConcepts). Without it,
+    // emrapi tries to look up the URI as a local UUID and fails in ObsMapper.
+    return { uuid, ...(name ? { name } : {}), ...(control.properties.url ? { codedAnswer: { uuid } } : {}) };
+  }
+  return control.concept!.answers.find((answer) => answer.uuid === uuid) ?? { uuid };
+}
+
 /** Stable client key matching the indexed Form Builder field path. */
 export function form2ValueKey(controlId: string, parentPath = "", index = 0): string {
   if (!parentPath && index === 0) return controlId;
@@ -362,10 +376,11 @@ function observationForControl(definition: Form2Definition, control: Form2Contro
   const comment = comments[valueKey] ?? (index === 0 ? comments[control.id] : undefined);
   const abnormal = abnormalState[valueKey] ?? (index === 0 ? abnormalState[control.id] : undefined);
   if (control.concept.datatype === "Coded" && control.properties.multiSelect) {
-    const selected = Array.isArray(value) ? value.map(String) : [];
+    const selectedValues = Array.isArray(value) ? value : [];
+    const selected = selectedValues.map(codedUuid).filter((uuid): uuid is string => Boolean(uuid));
     const previousValues = observationsForPath(existing, path, control.concept.uuid);
     const active = selected.map((selectedUuid) => {
-      const answer = control.concept!.answers.find((candidate) => candidate.uuid === selectedUuid) ?? { uuid: selectedUuid };
+      const answer = codedAnswerForWire(control, selectedValues.find((candidate) => codedUuid(candidate) === selectedUuid));
       const prior = previousValues.find((candidate) => codedUuid(candidate.value) === selectedUuid);
       return {
         ...(typeof prior?.uuid === "string" ? { uuid: prior.uuid } : {}), concept: conceptForWire(control), value: answer,
@@ -385,7 +400,7 @@ function observationForControl(definition: Form2Definition, control: Form2Contro
   const isVoidedComplex = control.concept.datatype.toLowerCase() === "complex" && typeof value === "string" && value.endsWith("voided");
   const normalizedValue = isVoidedComplex ? value.replace(/voided$/u, "") : value;
   const mappedValue = control.concept.datatype === "Coded"
-    ? control.concept.answers.find((answer) => answer.uuid === value) ?? { uuid: String(value) }
+    ? codedAnswerForWire(control, value)
     : normalizedValue;
   const isAbnormal = abnormal ?? (control.properties.abnormal && isOutsideNormalRange(control, value));
   return {

@@ -31,6 +31,16 @@ export async function getIdentityCapabilities(): Promise<IdentityCapabilities> {
   return capabilitiesSchema.parse(await response.json());
 }
 
+/** Matches OpenMRS FHIR2 BirthDateTranslatorImpl, including its >5-year cutoff. */
+export function identityBirthDate(birthDate: string | undefined, estimated = false, now = new Date()): string | undefined {
+  if (!birthDate || !estimated) return birthDate;
+  const [year, month, day] = birthDate.split("-").map(Number);
+  if (!year || !month || !day) return birthDate;
+  const beforeBirthday = now.getMonth() + 1 < month || (now.getMonth() + 1 === month && now.getDate() < day);
+  const years = now.getFullYear() - year - (beforeBirthday ? 1 : 0);
+  return birthDate.slice(0, years > 5 ? 4 : 7);
+}
+
 export function identityFromForm(values: PatientFormValues, types: IdentifierType[], mapping: IdentityCapabilities["identifierMap"]) {
   const documents = [...(values.additionalIdentifiers || []),
     ...(values.identifier && values.identifierTypeUuid ? [{ identifier: values.identifier, identifierTypeUuid: values.identifierTypeUuid, metadata: values.primaryIdentifierMetadata }] : [])];
@@ -46,7 +56,7 @@ export function identityFromForm(values: PatientFormValues, types: IdentifierTyp
   return { resourceType: "Patient", identifier,
     name: [{ use: "official", given: [[values.givenName, values.middleName].filter(Boolean).join(" ")], family: values.familyName,
       ...(values.familyName2 ? { _family: { extension: [{ url: "https://hl7chile.cl/fhir/ig/clcore/StructureDefinition/SegundoApellido", valueString: values.familyName2 }] } } : {}) }],
-    gender: ({ M: "male", F: "female", O: "other", U: "unknown" } as Record<string, string>)[values.gender], birthDate: values.birthDate };
+    gender: ({ M: "male", F: "female", O: "other", U: "unknown" } as Record<string, string>)[values.gender], birthDate: identityBirthDate(values.birthDate, values.birthDateEstimated) };
 }
 
 export async function matchLocalIdentity(patient: ReturnType<typeof identityFromForm>, patientUuid?: string): Promise<IdentityMatch> {
