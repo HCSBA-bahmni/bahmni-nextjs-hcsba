@@ -6,6 +6,8 @@
 
 ## 1. Punto de partida
 
+Si todavía no tienes el entorno local, sigue la [instalación desde cero](primer-dia.md) y comprueba las [ramas y referencias remotas](referencias-remotas.md).
+
 Partir de `main` actualizado de [bahmni-nextjs-hcsba](https://github.com/HCSBA-bahmni/bahmni-nextjs-hcsba) y revisar el [entorno de desarrollo](../../README.md). Las referencias técnicas de esta guía se contrastaron con [2d36945](https://github.com/HCSBA-bahmni/bahmni-nextjs-hcsba/tree/2d369456ee6a670de45e2d24d52d6870393d0d31). La versión anterior del plan visual conserva su propio contexto. Registrar el commit, las configuraciones efectivas y la imagen desplegada antes de concluir que una brecha sigue vigente.
 
 | Punto de entrada | Qué inspeccionar |

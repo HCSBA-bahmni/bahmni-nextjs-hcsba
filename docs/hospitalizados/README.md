@@ -1,5 +1,7 @@
 # Gestión de Hospitalizaciones · HCSBA
 
+**¿Es tu primera vez en el proyecto?** Empieza por [montar el entorno y ejecutar tu primer ingreso simulado](primer-dia.md). Consulta el [mapa de repositorios, ramas, accesos y servicios remotos](referencias-remotas.md) para ubicar las fuentes y comparar con desarrollo.
+
 **Guía de continuidad del levantamiento del 10 de diciembre de 2026.** El equipo puede iniciar la definición del ingreso (F0). La nueva tarjeta, la ruta y el circuito de solicitud están propuestos. Aún falta acordar el contrato con las áreas y construir el piloto.
 
 **Empezar por una solicitud médica programada en un servicio piloto.** Seguir el mismo caso con cama disponible y sin cama ese día. El resultado esperado en el segundo recorrido es una solicitud recuperable por el siguiente turno, con responsable y próximo paso, sin registrar una hospitalización anticipada.

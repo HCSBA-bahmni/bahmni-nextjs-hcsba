@@ -4,6 +4,8 @@ Frontend HCSBA basado en Next.js 16 Pages Router. Su objetivo es sustituir compl
 
 ## Hospitalizados
 
+Si es tu primera contribución, sigue [Primer día en Hospitalizados](docs/hospitalizados/primer-dia.md) para instalar el proyecto, ejecutar pruebas simuladas y abrir el HIS integrado. El [mapa de repositorios y accesos](docs/hospitalizados/referencias-remotas.md) identifica las ramas y los servicios de desarrollo.
+
 La [guía de continuidad de Gestión de Hospitalizaciones](docs/hospitalizados/README.md) reúne el flujo visual, los campos de la solicitud, las brechas y el primer piloto propuesto para HCSBA.
 
 ## Desarrollo
