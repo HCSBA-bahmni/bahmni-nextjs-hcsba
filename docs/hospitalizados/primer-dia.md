@@ -92,13 +92,14 @@ Conecta el equipo a la red institucional o al acceso remoto autorizado. Inicia D
 docker version --format '{{.Server.Os}}'
 docker compose version
 docker compose ls
+docker ps -a --filter "name=^/ipd$"
 Get-Command curl.exe, Import-Certificate
 Test-NetConnection 10.68.174.225 -Port 443 -InformationLevel Quiet
 Get-NetTCPConnection -State Listen -LocalPort 80,443 -ErrorAction SilentlyContinue |
     Select-Object LocalPort, OwningProcess
 ```
 
-Debes ver `linux`, una versión de Compose, ambos comandos disponibles y `True` para el puerto remoto. En una instalación nueva los puertos locales 80 y 443 deben estar libres. Si ya aparece **bahmni-hcsba-dev**, revisa la columna de archivos de configuración y usa el paso 5 desde la carpeta correspondiente. El nombre del proyecto Docker es fijo y se comparte entre copias del mismo equipo.
+Debes ver `linux`, una versión de Compose, ambos comandos disponibles y `True` para el puerto remoto. En una instalación nueva los puertos locales 80 y 443 deben estar libres. Si ya aparece **bahmni-hcsba-dev**, revisa la columna de archivos de configuración y usa el paso 5 desde la carpeta correspondiente. Si existe un contenedor llamado `ipd`, identifica a qué proyecto pertenece antes de continuar. Otra carpeta en el mismo equipo comparte los nombres de Docker y los puertos. Para un segundo ensayo independiente puedes seguir los pasos 1 a 3 sin arrancar otra pila.
 
 ### 4.2. Clonar Docker como hermano de Next.js
 
@@ -119,7 +120,23 @@ Revisa el [instalador](https://github.com/HCSBA-bahmni/bahmni-docker-HCSBA/blob/
 .\dev-environment.ps1 bootstrap
 ```
 
-Espera el mensaje `Workspace preparado` con el backend `https://10.68.174.225/openmrs`. La instalación de dependencias antiguas usa un contenedor Node 10 aislado. Conserva Node 24 en el equipo. Next recibe un `.env.local` desde `.example-env` si faltaba. Las contraseñas y claves nunca se incluyen en `NEXT_PUBLIC_*`.
+Espera las líneas `OK  Angular, PrimeFlex y PrimeIcons` y `Workspace preparado` con el backend `https://10.68.174.225/openmrs`. El instalador usa Yarn en un contenedor temporal `node:24-alpine` para la interfaz antigua. Comprueba los archivos antes de omitir la instalación y vuelve a comprobarlos al terminar. Next recibe un `.env.local` desde `.example-env` si faltaba. Las contraseñas y claves nunca se incluyen en `NEXT_PUBLIC_*`.
+
+**Si habías intentado instalar con Node 10** y viste `TypeError: fs.cpSync is not a function`, el instalador antiguo pudo dejar la carpeta de componentes incompleta. Con los siete repositorios descargados, abre la carpeta de Docker y ejecuta el bloque de recuperación. Si la primera instalación terminó bien, pasa al punto 4.3.
+
+```powershell
+Set-Location "$HIS\bahmni-docker-HCSBA"
+git status -sb
+Select-String -Path .\dev-environment.ps1 -SimpleMatch '"legacy-deps"'
+```
+
+Si la búsqueda no devuelve resultados, necesitas el instalador actualizado. Sólo en la rama `master` sin cambios locales puedes actualizar con `git pull --ff-only origin master`. Si tienes cambios en `.env` o en el instalador, conserva tu copia y coordina la actualización con el responsable del entorno. Con la opción disponible, ejecuta lo siguiente.
+
+```powershell
+.\dev-environment.ps1 legacy-deps
+```
+
+Este comando revisa los recursos de la interfaz antigua sin repetir `bootstrap`, cambiar MPI, importar certificados ni reiniciar los servicios. Si detecta contenido local en `ui/app/components` en lugar del enlace esperado, se detiene antes de reemplazarlo. Conserva ese contenido y revísalo con el equipo. Continúa cuando veas `OK  Angular, PrimeFlex y PrimeIcons`.
 
 ### 4.3. Revisar la instalación antes de iniciar
 
@@ -127,12 +144,19 @@ Espera el mensaje `Workspace preparado` con el backend `https://10.68.174.225/op
 Set-Location "$HIS\bahmni-docker-HCSBA"
 Get-ChildItem -Directory $HIS | Select-Object Name
 Test-Path "$HIS\bahmni-nextjs-hcsba\.env.local"
-Test-Path "$HIS\openmrs-module-bahmniapps-hcsba-2024\ui\node_modules\@bower_components"
+$componentes = "$HIS\openmrs-module-bahmniapps-hcsba-2024\ui\node_modules\@bower_components"
+foreach ($archivo in 'angular\angular.js','primeflex\primeflex.css','primeicons\primeicons.css') {
+    $ruta = Join-Path $componentes $archivo
+    if (-not (Test-Path -LiteralPath $ruta -PathType Leaf) -or (Get-Item -LiteralPath $ruta).Length -eq 0) {
+        throw "Falta $archivo o está vacío. Revisa el paso 4.2."
+    }
+    Write-Output "OK $archivo"
+}
 Select-String -Path .\bahmni-standard\.env -Pattern '^(OPENMRS_HOST|OPENMRS_PORT|COMPOSE_PROFILES|MPI_ADMISSION_MODE|IPS_MEDIATOR_ENABLED)='
 docker compose --project-name bahmni-hcsba-dev --env-file .\bahmni-standard\.env -f .\bahmni-standard\docker-compose.yml -f .\bahmni-standard\docker-compose.next-dev.yml config --quiet
 ```
 
-Compara las siete carpetas con el [mapa de repositorios](referencias-remotas.md). Los dos archivos o directorios comprobados deben devolver `True`. El perfil base es `emr`, el destino es `10.68.174.225` por `443`, MPI está en `off` e IPS en `false`. Si aparecen otros valores, revisa la configuración antes de continuar. El último comando valida la composición base sin imprimir secretos y suele terminar sin salida.
+Compara las siete carpetas con el [mapa de repositorios](referencias-remotas.md). Debes ver `True` para el archivo de Next y tres líneas `OK` para los componentes. El perfil base es `emr`, el destino es `10.68.174.225` por `443`, MPI está en `off` e IPS en `false`. Si aparecen otros valores, revisa la configuración antes de continuar. El último comando valida la composición base sin imprimir secretos y suele terminar sin salida.
 
 ### 4.4. Arrancar
 
@@ -206,6 +230,8 @@ Abre una solicitud de revisión hacia `main`. Indica el código HOS, resultado e
 | El script encuentra una carpeta existente sin Git | Comprueba la ruta y el contenido. Continúa en una raíz nueva si hay archivos ajenos. El instalador identifica repositorios por su carpeta `.git`. |
 | El puerto 80, 443 o 3000 está ocupado | Identifica el proceso con `Get-Process -Id` seguido del número de `OwningProcess`. Revisa `docker compose ls` antes de detener nada. |
 | Falla la descarga de una imagen o de Yarn | Distingue error de permisos, conectividad y espacio. Verifica red, proxy corporativo y acceso a los registros. Conserva el nombre de la imagen o dependencia fallida para soporte. |
+| Yarn advierte sobre `gifsicle` opcional | Si Yarn termina correctamente y los tres recursos pasan el punto 4.3, continúa con el arranque. La compilación de imágenes de la interfaz antigua requiere una prueba aparte. |
+| Aparece `fs.cpSync` o faltan estilos aunque exista `@bower_components` | Sigue la recuperación del punto 4.2 con `legacy-deps` y repite los tres controles de archivos del punto 4.3. |
 | Next no llega a saludable | Desde Docker ejecuta `.\dev-environment.ps1 status` y `.\dev-environment.ps1 logs`. Usa Ctrl+C para salir del seguimiento. Busca el primer fallo de instalación, montaje o compilación. |
 | Error de certificado o 502 al abrir OpenMRS | Comprueba la red y el destino .225. Identifica si falla el certificado de localhost o la confianza del proxy en el HIS. Consulta los [dos tramos TLS](referencias-remotas.md). Mantén la validación HTTPS. |
 | Inicio funciona pero falta Camas | Comprueba sesión, ubicación, extensión `bahmni.ipd` y privilegio `app:adt`. Solicita el perfil apropiado. |

@@ -24,8 +24,8 @@ El [script de instalación de Docker](https://github.com/HCSBA-bahmni/bahmni-doc
 
 | Repositorio y enlace al código | Rama de referencia | Revisión consultada | Para qué abrirlo |
 | --- | --- | --- | --- |
-| [bahmni-nextjs-hcsba](https://github.com/HCSBA-bahmni/bahmni-nextjs-hcsba/tree/main) | `main` | `cf3a34d` | Frontend actual, pruebas y esta guía. Aquí empieza la nueva aplicación. |
-| [bahmni-docker-HCSBA](https://github.com/HCSBA-bahmni/bahmni-docker-HCSBA/tree/master) | `master` | `e948c59` | Instalador, proxy TLS, configuración Compose y verificación de servicios. |
+| [bahmni-nextjs-hcsba](https://github.com/HCSBA-bahmni/bahmni-nextjs-hcsba/tree/main) | `main` | `db187c3` | Frontend del ensayo, pruebas y esta guía. Aquí empieza la nueva aplicación. |
+| [bahmni-docker-HCSBA](https://github.com/HCSBA-bahmni/bahmni-docker-HCSBA/tree/master) | `master` | [`4d46981`](https://github.com/HCSBA-bahmni/bahmni-docker-HCSBA/commit/4d46981079f7845b881564f065b8c53fbd66cea8) | Instalador con Node 24 y `legacy-deps`, proxy TLS, Compose y verificación de servicios. |
 | [standard-config-HCSBA](https://github.com/HCSBA-bahmni/standard-config-HCSBA/tree/master/openmrs/apps) | `master` | `05b0137` | Menú, extensiones, formularios, traducciones y configuración por módulo. |
 | [openmrs-module-bahmniapps-hcsba-2024](https://github.com/HCSBA-bahmni/openmrs-module-bahmniapps-hcsba-2024/tree/master/ui/app/adt/controllers) | `master` | `ee8770c` | Comportamiento anterior de ingreso, traslado, alta, salas y camas. |
 | [openmrs-module-ipd-frontend-hcsba-2024](https://github.com/HCSBA-bahmni/openmrs-module-ipd-frontend-hcsba-2024/tree/main/src) | `main` | `dc6fa69` | Referencia del tablero IPD y cuidados. Compose usa la imagen IPD y editar esta copia no la reconstruye automáticamente. |
@@ -128,6 +128,8 @@ El perfil inicial desactiva el gateway de admisión MPI y el mediador IPS. Biome
 
 ## Alcance de la comprobación de esta guía
 
-Se comprobaron las ramas remotas, la instalación de dependencias de Next en una copia limpia, el chequeo de tipos, la compilación, 78 pruebas unitarias y 11 escenarios IPD en Chromium con servicios simulados. Se validaron la composición base con los parámetros de desarrollo y la lectura HTTPS de configuración de .225. El comando `verify` pasó sobre un montaje local existente con MPI habilitado.
+El 21 de diciembre de 2026 se repitió el montaje desde una carpeta vacía con los siete repositorios y cachés nuevas de npm y Playwright. Pasaron el chequeo de tipos, la compilación, 78 pruebas unitarias y 11 escenarios de IPD en Chromium con servicios simulados. La instalación de Angular, PrimeFlex y PrimeIcons terminó con Node 24 sin intervención manual. También se comprobó la recuperación de una instalación parcial y la segunda ejecución sin reinstalar.
 
-La instalación completa de Docker con generación e importación de una CA en un equipo vacío queda por repetir. Esta comprobación no certifica una entrega en .225 ni incluye escrituras clínicas.
+El ensayo usó un nombre de proyecto, una red, volúmenes y puertos propios para proteger la instalación activa. Se generó una CA temporal de uso exclusivo del ensayo. Con MPI e IPS desactivados arrancaron diez servicios y pasaron las 14 comprobaciones de `verify`. Se verificó por HTTPS la entrega de los tres recursos y las seis configuraciones de la tabla. La recarga automática de Inicio se comprobó con sesión simulada.
+
+El equipo ya tenía Docker y las herramientas de desarrollo. Quedan fuera de esta prueba la instalación de esas herramientas en Windows, la importación de la CA al almacén del usuario, el inicio con credenciales reales y las escrituras clínicas. El resultado corresponde al montaje local y no certifica una entrega en .225.
