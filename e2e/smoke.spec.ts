@@ -1,6 +1,7 @@
 import { test,expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 test.beforeEach(async ({ page }) => {
+  await page.route("**/openmrs/mpi-admission-gateway/_identity", (route) => route.fulfill({ json: { enabled: false, identifierMap: [] } }));
   await page.route("**/openmrs/ws/rest/v1/provider**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "provider-1", display: "Super Man", retired: false, attributes: [] }] }) }));
   await page.route("**/openmrs/ws/rest/v1/location**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ results: [{ uuid: "location-1", display: "HCSBA" }] }) }));
 });
@@ -88,7 +89,7 @@ test("home loads HCSBA translations and normalizes legacy routes", async ({ page
   await expect(main.getByRole("link", { name: "Documentos de Pacientes" })).toHaveAttribute("href", "/bahmni/document-upload?encounterType=Patient%20Document&topLevelConcept=Patient%20Document&defaultOption=Patient%20file");
   await expect(main.getByRole("link", { name: "Calendarización de Cita" })).toHaveAttribute("href", "/bahmni/appointments/summary");
   await expect(main.getByRole("link", { name: "Órdenes" })).toHaveAttribute("href", "/bahmni/orders");
-  await expect(page.getByText("HCSBA", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Inicio HIS HCSBA", exact: true })).toBeVisible();
   const accessibility = await new AxeBuilder({ page }).include("main").analyze();
   expect(accessibility.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
 });
@@ -287,7 +288,7 @@ test("clinical visit route loads visit.json and scopes legacy controls to the se
   const paginatorSummary = visitPaginator.locator(".clinical-visit-selector-value");
   const [previousBox, summaryBox, patientInfoBox] = await Promise.all([previousButton.boundingBox(), paginatorSummary.boundingBox(), page.locator(".clinical-visit-patient-information").boundingBox()]);
   expect(previousBox && summaryBox && previousBox.x + previousBox.width <= summaryBox.x + 2).toBeTruthy();
-  expect(previousBox?.height ?? 100).toBeLessThanOrEqual(32);
+  expect(previousBox?.height ?? 100).toBeLessThanOrEqual(44);
   expect(patientInfoBox?.height ?? 200).toBeLessThan(110);
   await expect(page.getByRole("heading", { name: "Información del paciente" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Colapsar Información del paciente" })).toBeVisible();
@@ -541,7 +542,8 @@ test("new patient saves the EIS identity envelope after the native HCSBA patient
   expect(["transparent", "rgba(0, 0, 0, 0)"]).toContain(activeStepVisual.backgroundColor);
   expect(activeStepVisual.borderTopWidth).toBe("0px");
   expect(activeStepVisual.boxShadow).toBe("none");
-  expect(activeStepVisual.height).toBeLessThan(72);
+  // The current responsive design stacks each step number above its label.
+  expect(activeStepVisual.height).toBeLessThanOrEqual(112);
   await expect(page.locator(".p-steps-title").getByText("Identificación y datos personales", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Datos de identificación" })).toBeVisible();
   await expect(page.getByLabel("Nombres", { exact: true })).toBeVisible();

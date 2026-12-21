@@ -110,7 +110,10 @@ for (const width of [390, 700, 1024, 1280]) {
     await page.locator("body").evaluate((node) => node.insertAdjacentHTML("beforeend", `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center"><div class="p-dialog appointment-create-dialog"><div class="p-dialog-content"><section class="appointment-form-embedded"><form class="appointment-form"><div class="form-grid"><label class="field">Servicio<input class="p-inputtext"></label><label class="field">Fecha<input class="p-inputtext"></label></div></form></section></div></div></div>`));
     expect(await page.locator("#calendar").boundingBox()).toEqual(before);
     const dialog = await page.locator(".appointment-create-dialog").boundingBox();
-    await expect(page.locator(".appointment-create-dialog")).toHaveCSS("border-left-width", "1px");
+    // Firefox reports fractional CSS pixels at the host's display scale.
+    const borderWidth = await page.locator(".appointment-create-dialog").evaluate((element) => parseFloat(getComputedStyle(element).borderLeftWidth));
+    expect(borderWidth).toBeGreaterThan(0);
+    expect(borderWidth).toBeLessThanOrEqual(1.1);
     await expect(page.locator(".appointment-create-dialog")).toHaveCSS("border-left-style", "solid");
     expect(dialog!.width).toBeLessThanOrEqual(width);
     const fields = await page.locator(".appointment-create-dialog .field").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().y));

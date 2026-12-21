@@ -49,12 +49,12 @@ export function DispositionBoard() {
     const selected = actions.find((action) => dispositionCode(action) === code);
     return { ...current, disposition: { code, conceptName: selected ? displayName(selected) : code, dispositionDateTime: current.disposition?.dispositionDateTime, additionalObs: current.disposition?.additionalObs ?? [] } };
   }, "disposition");
-  const setNote = (value: string) => updateDraft((current) => ({ ...current, disposition: { ...(current.disposition ?? { additionalObs: [] }), additionalObs: config.data?.noteConcept ? [{ ...(note ?? {}), concept: config.data.noteConcept, value, voided: !value }] : [] } }), "disposition");
+  const setNote = (value: string) => updateDraft((current) => ({ ...current, disposition: { ...(current.disposition ?? { additionalObs: [] }), additionalObs: config.data?.noteConcept ? [{ ...(current.disposition?.additionalObs[0] ?? {}), concept: { uuid: config.data.noteConcept.uuid }, value, voided: !value }] : [] } }), "disposition");
   return <section className="consultation-subsection"><h2>Disposición</h2>
     {(config.isLoading || visitSummary.isLoading) && <p role="status">Cargando acciones…</p>}
     {(config.isError || visitSummary.isError) && <p role="alert" className="error-banner">No fue posible cargar completamente la configuración de disposición.</p>}
-    <div className="field"><label>Acción</label><Dropdown value={draft.disposition?.voided ? null : draft.disposition?.code ?? null} options={actions.map((action) => ({ label: displayName(action), value: dispositionCode(action) }))} showClear placeholder="Seleccione una disposición" onChange={(event) => setCode(event.value as string | undefined)} /></div>
+    <div className="field"><label htmlFor="disposition-action">Acción</label><Dropdown inputId="disposition-action" value={draft.disposition?.voided ? null : draft.disposition?.code ?? null} options={actions.map((action) => ({ label: displayName(action), value: dispositionCode(action) }))} showClear placeholder="Seleccione una disposición" onChange={(event) => setCode(event.value as string | undefined)} /></div>
     {draft.disposition?.voided && note && <p className="warning-banner">La disposición anterior y su nota serán anuladas al guardar.</p>}
-    <div className="field"><label>Nota de disposición</label><InputTextarea autoResize rows={5} value={text(note?.value)} onChange={(event) => setNote(event.target.value)} /></div>
+    <div className="field"><label htmlFor="disposition-note">Nota de disposición</label><InputTextarea id="disposition-note" autoResize rows={5} disabled={!config.data?.noteConcept} value={text(note?.value)} onChange={(event) => setNote(event.target.value)} /></div>
   </section>;
 }

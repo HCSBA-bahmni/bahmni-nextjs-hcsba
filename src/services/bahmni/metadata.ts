@@ -39,9 +39,16 @@ export async function searchProviders(q: string): Promise<BahmniProvider[]> {
   const providerList = z.object({ results: z.array(providerSchema) }).loose();
   return (await bahmniRequest(`/ws/rest/v1/provider${queryString({ q, v: "default", limit: 20 })}`, { schema: providerList })).results;
 }
-export async function getConceptAnswers(uuid: string): Promise<Reference[]> {
-  const concept = z.object({ answers: z.array(referenceSchema).default([]) }).loose();
-  return (await bahmniRequest(`/ws/rest/v1/concept/${encodeURIComponent(uuid)}?v=custom:(answers:(uuid,display,name))`, { schema: concept })).answers;
+const conceptAnswerSchema = referenceSchema.extend({
+  mappings: z.array(z.object({ conceptReferenceTerm: z.object({
+    code: z.string().nullish(), conceptSource: z.object({ name: z.string().nullish() }).loose().nullish(),
+  }).loose().nullish() }).loose()).nullish(),
+}).loose();
+export type ConceptAnswer = z.infer<typeof conceptAnswerSchema>;
+
+export async function getConceptAnswers(uuid: string): Promise<ConceptAnswer[]> {
+  const concept = z.object({ answers: z.array(conceptAnswerSchema).default([]) }).loose();
+  return (await bahmniRequest(`/ws/rest/v1/concept/${encodeURIComponent(uuid)}?v=custom:(answers:(uuid,display,name,mappings:(conceptReferenceTerm:(code,conceptSource:(name)))))`, { schema: concept })).answers;
 }
 
 const encounterConfig = z.object({ encounterTypes: z.record(z.string(), z.string()), visitTypes: z.record(z.string(), z.string()).default({}) }).loose();

@@ -115,6 +115,22 @@ async function mockPrograms(page: Page) {
   return { createdPayloads, updatedPayloads };
 }
 
+test("program enrollment applies configured validation before writing", async ({ page }) => {
+  const requests = await mockPrograms(page);
+  await page.route("**/openmrs/ws/rest/v1/programattributetype**", (route) => route.fulfill({ contentType: "application/json", body: json({ results: [{ uuid: "attribute-identifier", name: "Program ID", description: "ID del programa", datatypeClassname: "org.openmrs.customdatatype.datatype.RegexValidatedTextDatatype", datatypeConfig: "[0-9]*" }] }) }));
+  await page.goto("/bahmni/clinical/programs/patient/patient-programs");
+  await page.getByRole("button", { name: "Abrir", exact: true }).click();
+  const panel = page.locator(".program-enrollment-section");
+  await panel.locator("select").first().selectOption("program-new");
+  await panel.getByLabel("ID del programa").fill("INVALIDO");
+  await panel.getByRole("button", { name: "Enrolar", exact: true }).click();
+  expect(requests.createdPayloads).toHaveLength(0);
+  expect(await panel.getByLabel("ID del programa").evaluate((input: HTMLInputElement) => input.validity.patternMismatch)).toBe(true);
+  await panel.getByLabel("ID del programa").fill("20261030");
+  await panel.getByRole("button", { name: "Enrolar", exact: true }).click();
+  await expect.poll(() => requests.createdPayloads.length).toBe(1);
+});
+
 test("programs preserves clinical contracts through enrollment, editing, completion, voiding and dashboard navigation", async ({ page }) => {
   test.setTimeout(90_000);
   const requests = await mockPrograms(page);

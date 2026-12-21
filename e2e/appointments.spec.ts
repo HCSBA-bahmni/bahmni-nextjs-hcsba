@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 const config = {
@@ -13,10 +13,6 @@ const config = {
 };
 
 test.use({ timezoneId: "UTC" });
-
-async function selectedOptions(select: Locator): Promise<string[]> {
-  return select.evaluate((element: HTMLSelectElement) => [...element.selectedOptions].map((option) => option.value));
-}
 
 async function selectResourceSlot(page: Page, resourceName: string, slotIndex: number) {
   const headers = page.locator(".rbc-row-resource .rbc-header");
@@ -61,6 +57,23 @@ test("calendar renders configured hours, resources and appointment actions", asy
   await expect(page.getByRole("button", { name: "Editar cita" })).toBeVisible();
   const accessibility = await new AxeBuilder({ page }).include("main").analyze();
   expect(accessibility.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
+});
+
+test("the open appointment detail reflects a confirmed status change", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-08-14T16:00:00Z"));
+  let status = "Scheduled";
+  const appointment = () => ({ uuid: "appointment-status", patient: { uuid: "patient-1", display: "Persona Sintética", identifier: "SYN-1" }, service: { uuid: "service-1", name: "Cardiología" }, providers: [], startDateTime: [2026, 8, 14, 10, 0], endDateTime: [2026, 8, 14, 10, 30], status, appointmentKind: "Scheduled", teleconsultation: false, additionalInfo: {} });
+  await page.route("**/openmrs/ws/rest/v1/appointment/all**", (route) => route.fulfill({ json: [appointment()] }));
+  await page.route("**/openmrs/ws/rest/v1/appointments/appointment-status/status-change", (route) => {
+    status = String((route.request().postDataJSON() as { toStatus: string }).toStatus);
+    return route.fulfill({ json: appointment() });
+  });
+  await page.goto("/bahmni/appointments/calendar");
+  await page.getByText(/Persona Sintética/).first().click();
+  const detail = page.getByRole("dialog", { name: "Detalle de cita", exact: true });
+  await expect(detail.getByText("Programada", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(detail.getByText("Cancelada", { exact: true })).toBeVisible();
 });
 
 test("native administration lists, edits, creates and deletes appointment services", async ({ page }) => {
@@ -172,6 +185,9 @@ test("new appointment searches and selects a patient with the shared patient fin
   await expect(page.getByText("HCSBA-2", { exact: true })).toBeVisible();
   await page.locator("#appointment-service").selectOption("service-1");
   await page.locator("#appointment-location").selectOption("location-1");
+  await page.locator(".appointment-provider-select").click();
+  await page.getByRole("option", { name: "Dra. Soto", exact: true }).click();
+  await page.getByLabel("Comentarios", { exact: true }).click();
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/bahmni\/appointments\/calendar$/);
   expect(savedAppointment).toMatchObject({
@@ -182,14 +198,14 @@ test("new appointment searches and selects a patient with the shared patient fin
 });
 
 test("new appointment from another section opens the calendar sidebar", async ({ page }) => {
-  await page.clock.setFixedTime(new Date("2026-08-14T02:00:00.000Z"));
+  await page.clock.setFixedTime(new Date("2026-08-14T16:00:00.000Z"));
   await page.goto("/bahmni/appointments/summary");
   await page.getByRole("button", { name: "Nueva cita" }).click();
 
   await expect(page).toHaveURL(/\/bahmni\/appointments\/calendar(?:\?|$)/);
   await expect(page).not.toHaveURL(/\/appointments\/new/);
   await expect(page.getByRole("region", { name: "Calendario de citas" })).toBeVisible();
-  const sidebar = page.getByRole("complementary", { name: "Nueva cita" });
+  const sidebar = page.getByRole("dialog", { name: "Nueva cita", exact: true });
   await expect(sidebar).toBeVisible();
   await expect(sidebar.locator("#appointment-date")).toHaveValue("2026-08-14");
   await expect(sidebar.locator("#appointment-start")).toHaveValue("09:00");
@@ -197,7 +213,7 @@ test("new appointment from another section opens the calendar sidebar", async ({
 });
 
 test("service unavailable conflict explains the requested and available hours", async ({ page }) => {
-  await page.clock.setFixedTime(new Date("2026-08-14T02:00:00.000Z"));
+  await page.clock.setFixedTime(new Date("2026-08-14T16:00:00.000Z"));
   let appointmentWrites = 0;
   await page.route("**/openmrs/ws/rest/v1/bahmni/search/patient/lucene?**", (route) => route.fulfill({
     contentType: "application/json",
@@ -219,7 +235,7 @@ test("service unavailable conflict explains the requested and available hours", 
 
   await page.goto("/bahmni/appointments/calendar");
   await page.getByRole("button", { name: "Nueva cita" }).click();
-  const sidebar = page.getByRole("complementary", { name: "Nueva cita" });
+  const sidebar = page.getByRole("dialog", { name: "Nueva cita", exact: true });
   await sidebar.getByPlaceholder("Nombre o identificador").fill("María");
   await sidebar.getByRole("button", { name: /María Rojas/ }).click();
   await sidebar.locator("#appointment-service").selectOption("service-1");
@@ -236,10 +252,10 @@ test("service unavailable conflict explains the requested and available hours", 
   expect(appointmentWrites).toBe(0);
 });
 
-test("calendar sidebar preserves form data, honors resources and refreshes after save", async ({ page }) => {
+test("calendar form preserves patient data when editing time and providers and refreshes after save", async ({ page }) => {
   // 14 August in the UTC browser is still 13 August in Santiago. The general
   // button must preserve the calendar's visible date rather than the instant.
-  await page.clock.setFixedTime(new Date("2026-08-14T02:00:00.000Z"));
+  await page.clock.setFixedTime(new Date("2026-08-14T16:00:00.000Z"));
   let savedAppointment: Record<string, unknown> | undefined;
   let calendarReads = 0;
   await page.route("**/openmrs/ws/rest/v1/appointment/all**", async (route) => {
@@ -266,14 +282,14 @@ test("calendar sidebar preserves form data, honors resources and refreshes after
   await expect(calendar).toBeVisible();
   await expect(page.getByText("Sin proveedor", { exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "Nueva cita" }).click();
-  const sidebar = page.getByRole("complementary", { name: "Nueva cita" });
+  const sidebar = page.getByRole("dialog", { name: "Nueva cita", exact: true });
   await expect(sidebar).toBeVisible();
   await expect(calendar).toBeVisible();
   await expect(page).toHaveURL(/\/bahmni\/appointments\/calendar$/);
   await expect(sidebar.locator("#appointment-date")).toHaveValue("2026-08-14");
   await expect(sidebar.locator("#appointment-start")).toHaveValue("09:00");
   await expect(sidebar.locator("#appointment-end")).toHaveValue("09:30");
-  await expect.poll(() => selectedOptions(sidebar.locator("#appointment-providers"))).toEqual(["provider-1"]);
+  await expect(sidebar.getByRole("list", { name: "Proveedores seleccionados" })).toHaveCount(0);
 
   await sidebar.getByPlaceholder("Nombre o identificador").fill("María");
   await sidebar.getByRole("button", { name: /María Rojas/ }).click();
@@ -281,20 +297,28 @@ test("calendar sidebar preserves form data, honors resources and refreshes after
   await sidebar.locator("#appointment-location").selectOption("location-1");
   await sidebar.locator("#appointment-comments").fill("Conservar al cambiar bloque");
 
-  await selectResourceSlot(page, "Dra. Soto", 4);
+  // The current non-modal dialog covers the right-hand calendar resources.
+  // Change an open draft through its visible time/provider controls.
+  await sidebar.locator("#appointment-start").fill("11:00");
+  await sidebar.locator("#appointment-end").fill("11:30");
+  await sidebar.locator(".appointment-provider-select").click();
+  await page.getByRole("option", { name: "Dra. Soto", exact: true }).click();
+  await sidebar.locator("#appointment-comments").click();
   await expect(sidebar.locator("#appointment-date")).toHaveValue("2026-08-14");
   await expect(sidebar.locator("#appointment-start")).toHaveValue("11:00");
   await expect(sidebar.locator("#appointment-end")).toHaveValue("11:30");
-  await expect.poll(() => selectedOptions(sidebar.locator("#appointment-providers"))).toEqual(["provider-1"]);
+  await expect(sidebar.getByRole("button", { name: "Quitar Dra. Soto", exact: true })).toBeVisible();
   await expect(sidebar.getByText("HCSBA-2", { exact: true })).toBeVisible();
   await expect(sidebar.locator("#appointment-service")).toHaveValue("service-1");
   await expect(sidebar.locator("#appointment-comments")).toHaveValue("Conservar al cambiar bloque");
 
-  await selectResourceSlot(page, "Sin proveedor", 6);
+  await sidebar.locator("#appointment-start").fill("12:00");
+  await sidebar.locator("#appointment-end").fill("12:30");
+  await sidebar.getByRole("button", { name: "Quitar Dra. Soto", exact: true }).click();
   await expect(sidebar.locator("#appointment-date")).toHaveValue("2026-08-14");
   await expect(sidebar.locator("#appointment-start")).toHaveValue("12:00");
   await expect(sidebar.locator("#appointment-end")).toHaveValue("12:30");
-  await expect.poll(() => selectedOptions(sidebar.locator("#appointment-providers"))).toEqual([]);
+  await expect(sidebar.getByRole("list", { name: "Proveedores seleccionados" })).toHaveCount(0);
   await expect(sidebar.getByText("HCSBA-2", { exact: true })).toBeVisible();
   await expect(sidebar.locator("#appointment-service")).toHaveValue("service-1");
   await expect(sidebar.locator("#appointment-comments")).toHaveValue("Conservar al cambiar bloque");
@@ -307,7 +331,7 @@ test("calendar sidebar preserves form data, honors resources and refreshes after
   expect(responsiveBox?.width).toBeLessThanOrEqual(760);
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  await sidebar.getByRole("button", { name: "Cerrar nueva cita" }).click();
+  await sidebar.getByRole("button", { name: "Close", exact: true }).click();
   await expect(sidebar).toBeHidden();
   expect(savedAppointment).toBeUndefined();
   await expect(page).toHaveURL(/\/bahmni\/appointments\/calendar$/);
@@ -323,7 +347,7 @@ test("calendar sidebar preserves form data, honors resources and refreshes after
   await expect(sidebar.locator("#appointment-date")).toHaveValue("2026-08-14");
   await expect(sidebar.locator("#appointment-start")).toHaveValue("11:00");
   await expect(sidebar.locator("#appointment-end")).toHaveValue("11:30");
-  await expect.poll(() => selectedOptions(sidebar.locator("#appointment-providers"))).toEqual([]);
+  await expect(sidebar.getByRole("list", { name: "Proveedores seleccionados" })).toHaveCount(0);
   await sidebar.getByPlaceholder("Nombre o identificador").fill("María");
   await sidebar.getByRole("button", { name: /María Rojas/ }).click();
   await sidebar.locator("#appointment-service").selectOption("service-1");

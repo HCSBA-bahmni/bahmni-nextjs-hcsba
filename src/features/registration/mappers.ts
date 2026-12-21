@@ -22,7 +22,7 @@ export function toPatientProfilePayload(values: PatientFormValues): PatientProfi
     ...(values.identifierUuid ? { uuid: values.identifierUuid } : {}),
     identifier: values.identifier || undefined,
     identifierSourceUuid: values.identifierSourceUuid,
-    identifierPrefix: values.identifierPrefix,
+    identifierPrefix: values.identifierSourceUuid ? values.identifierPrefix : undefined,
     identifierType: values.identifierTypeUuid,
     location: values.locationUuid,
     preferred: true,
@@ -32,12 +32,14 @@ export function toPatientProfilePayload(values: PatientFormValues): PatientProfi
     const value = identifier.identifier || (identifier.identifierPrefix || identifier.identifierSuffix
       ? `${identifier.identifierPrefix ?? ""}${identifier.identifierSuffix ?? ""}`
       : undefined);
-    if (!value && !identifier.uuid && !identifier.identifierSourceUuid) return [];
+    // Optional document rows can have a manual IDGen source preselected. An empty row
+    // is not a request to generate an identifier (e.g. an empty passport source).
+    if (!value && !identifier.uuid) return [];
     return [{
       ...(identifier.uuid ? { uuid: identifier.uuid } : {}),
       identifier: value,
       identifierSourceUuid: identifier.identifierSourceUuid,
-      identifierPrefix: identifier.identifierPrefix,
+      identifierPrefix: identifier.identifierSourceUuid ? identifier.identifierPrefix : undefined,
       identifierType: identifier.identifierTypeUuid,
       location: identifier.locationUuid ?? values.locationUuid,
       preferred: false,
@@ -68,12 +70,17 @@ export function toPatientProfilePayload(values: PatientFormValues): PatientProfi
     dead: values.dead ?? false,
     deathDate: values.deathDate,
     causeOfDeath: values.causeOfDeathUuid ?? "",
+    causeOfDeathNonCoded: values.causeOfDeathNonCoded,
     addresses: [compact({ uuid: values.addressUuid, preferred: true, address1: values.address1, address2: values.address2, address3: values.address3, address4: values.address4, address5: values.address5, address6: values.address6, cityVillage: values.cityVillage, stateProvince: values.stateProvince, countyDistrict: values.countyDistrict, country: values.country, postalCode: values.postalCode })],
     attributes,
   });
   return {
     patient: { ...(values.uuid ? { uuid: values.uuid } : {}), person, identifiers },
-    relationships: values.relationships.map((relationship) => ({ ...(relationship.relationshipUuid ? { uuid: relationship.relationshipUuid } : {}), relationshipType: { uuid: relationship.relationshipTypeUuid }, personB: { uuid: relationship.personUuid }, voided: relationship.voided ?? false })),
+    relationships: values.relationships.map((relationship) => ({ ...(relationship.relationshipUuid ? { uuid: relationship.relationshipUuid } : {}), relationshipType: { uuid: relationship.relationshipTypeUuid },
+      ...(relationship.relationshipUuid && relationship.patientIsA === false
+        ? { personA: { uuid: relationship.personUuid }, personB: { uuid: values.uuid } }
+        : { personB: { uuid: relationship.personUuid } }),
+      voided: relationship.voided ?? false })),
   };
 }
 

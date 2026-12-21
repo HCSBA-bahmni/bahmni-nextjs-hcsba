@@ -1,7 +1,14 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/openmrs/**", route => route.fulfill({ status: 404, json: {} }));
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/care-policy?*", r=>r.fulfill({json:{patientUuid:"synthetic",dead:false,emergencyVisitTypeUuid:"urgent",reasonAttributeTypeUuid:"reason",canRegisterEmergency:false,guardedServices:[]}}));
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/consolidations/redirect?*", route => route.fulfill({ json: {} }));
+});
+
 test("regularizes a verified pre-MPI patient without creating a second record", async ({ page }) => {
+  await page.route("**/openmrs/mpi-admission-gateway/_identity", (route) => route.fulfill({ json: { enabled: false, identifierMap: [] } }));
   let migrated = false;
   let generated = 0;
   let idgenSourceName = "";
@@ -64,7 +71,7 @@ test("regularizes a verified pre-MPI patient without creating a second record", 
   await page.route(`**/openmrs/mpi-admission-gateway/fhir/Patient?identifier=${run}**`, (route) => route.fulfill({
     contentType: "application/fhir+json",
     headers: { "X-MPI-Outcome": "match-unique", "X-MPI-Source": "minsal", "X-MPI-Purpose": "admision", "X-MPI-Stale": "false" },
-    body: JSON.stringify({ resourceType: "Bundle", type: "searchset", total: 1, entry: [{ resource: fhirPatient }] }),
+    body: JSON.stringify({ resourceType: "Bundle", type: "searchset", total: 1, entry: [{ resource: { ...fhirPatient, identifier: [{ value: run }] } }] }),
   }));
   await page.route(`**/openmrs/mpi-admission-gateway/_sync/${patientUuid}`, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ resultado: "actualizado", crid: "synthetic-crid", vinculado: true }) }));
   await page.route("**/openmrs/ws/rest/v1/patientImage**", (route) => route.fulfill({ status: 404 }));

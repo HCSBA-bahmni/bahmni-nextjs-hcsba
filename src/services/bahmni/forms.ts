@@ -2,6 +2,7 @@ import { z } from "zod";
 import { bahmniRequest, queryString } from "./http";
 import { flattenFormTranslations } from "@/config-compat/formTranslations";
 import { loadFormTranslationOverrides } from "./config";
+import { dispositionWire } from "./disposition";
 
 const providerSchema = z.object({ providerName: z.string().optional(), uuid: z.string().optional() }).loose();
 const bahmniDateTimeSchema = z.union([z.string(), z.number()]);
@@ -64,7 +65,7 @@ export function buildFormEncounterUpdate(encounter: Record<string, unknown>, for
     encounterDateTime: encounter.encounterDateTime,
     extensions: encounter.extensions ?? {},
     context: encounter.context ?? {},
-    disposition: encounter.disposition,
+    disposition: dispositionWire(encounter.disposition),
     bahmniDiagnoses: [],
     orders: [],
     drugOrders: [],

@@ -1,3 +1,4 @@
+import { usePatientCarePolicy } from "@/features/clinical/PatientDeceasedNotice";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/router";
 import { Button } from "primereact/button";
@@ -35,6 +36,7 @@ export default function AdtPatientPage() {
   const toast = useRef<Toast>(null);
   const { user, provider, location } = useAuth();
   const patientUuid = typeof router.query.patientUuid === "string" ? router.query.patientUuid : "";
+  const carePolicy = usePatientCarePolicy(patientUuid);
   const visitUuid = typeof router.query.visitUuid === "string" ? router.query.visitUuid : "";
   const allowed = hasPrivilege(user, "app:adt");
   const [selectedCode, setSelectedCode] = useState<AdtActionCode | undefined>();
@@ -49,7 +51,7 @@ export default function AdtPatientPage() {
   const dashboard = record(config.dashboard);
   const tab = useMemo(() => parseClinicalDashboardConfig({ adt: dashboard })[0], [dashboard]);
   const allowedCodes = assignedBed.isSuccess ? configuredAdtActionCodes(summary.data as Record<string, unknown> | undefined, Boolean(assignedBed.data)) : [];
-  const options = (concepts.data ?? []).flatMap((concept) => concept.code && allowedCodes.includes(concept.code as AdtActionCode) ? [{ label: spanishLabel[concept.code as AdtActionCode] ?? concept.label, value: concept.code as AdtActionCode }] : []);
+  const options = (concepts.data ?? []).flatMap((concept) => concept.code && !(carePolicy.data?.dead && ["ADMIT", "TRANSFER"].includes(concept.code)) && allowedCodes.includes(concept.code as AdtActionCode) ? [{ label: spanishLabel[concept.code as AdtActionCode] ?? concept.label, value: concept.code as AdtActionCode }] : []);
   const patient = profile.data ? toClinicalPatientContext(profile.data, patientUuid) : undefined;
   const visit = (visits.data ?? []).find((candidate) => candidate.uuid === visitUuid);
   const privilegeNames = useMemo(() => new Set(user?.privileges.map((privilege) => privilege.name ?? privilege.display).filter((value): value is string => Boolean(value)) ?? []), [user]);

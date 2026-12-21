@@ -79,6 +79,7 @@ describe("consultation encounter contract", () => {
 
   it("serializes medications with the legacy FlexibleDosingInstructions contract", () => {
     const draft = createConsultationDraft();
+    draft.encounterDateTime = "2026-08-04T12:00:00";
     draft.drugOrders.push({
       clientId: "rx", drug: { uuid: "drug", name: "Paracetamol", concept: { uuid: "concept" } }, dose: 500,
       doseUnits: "mg", route: "Oral", frequency: "Twice daily", duration: 5, durationUnits: "Days",
@@ -98,6 +99,17 @@ describe("consultation encounter contract", () => {
     expect((payload.drugOrders as Array<Record<string, unknown>>)[0]).not.toHaveProperty("concept");
     const dosing = (payload.drugOrders as Array<{ dosingInstructions: { administrationInstructions: string } }>)[0]!.dosingInstructions;
     expect(JSON.parse(dosing.administrationInstructions)).toEqual({ instructions: "As directed", additionalInstructions: "With food" });
+  });
+
+  it("schedules only future medication dates and retains visit type even with a visit UUID", () => {
+    const draft = createConsultationDraft();
+    draft.encounterDateTime = "2026-10-30T11:26:00";
+    draft.visitUuid = "existing-visit";
+    draft.drugOrders = ["2026-10-29", "2026-10-30", "2026-10-31"].map((effectiveStartDate) => ({ clientId: effectiveStartDate, effectiveStartDate, dirty: true }));
+    const context = { patientUuid: "patient", location: { uuid: "location" }, mode: "active-visit", appConfig: { defaultVisitType: "OPD" } } as unknown as ConsultationContextValue;
+    const payload = buildConsultationEncounterPayload(draft, context, "consultation");
+    expect(payload).toMatchObject({ visitUuid: "existing-visit", visitType: "OPD" });
+    expect((payload.drugOrders as Record<string, unknown>[]).map((order) => order.scheduledDate)).toEqual([null, null, "2026-10-31"]);
   });
 
   it("reconciles an ambiguous save only when the read-back contains every changed domain", () => {

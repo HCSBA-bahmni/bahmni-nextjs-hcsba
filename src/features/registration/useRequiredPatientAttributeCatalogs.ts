@@ -28,6 +28,7 @@ export function useRequiredPatientAttributeCatalogs(attributeTypes: PersonAttrib
   });
   const requiredQueries = queries.filter((_, index) => requiredConceptUuids.has(conceptUuids[index]!));
   return {
+    answersByConcept: Object.fromEntries(conceptUuids.map((uuid, index) => [uuid, queries[index]?.data ?? []])),
     isLoading: requiredQueries.some((query) => query.isPending),
     isError: requiredQueries.some((query) => query.isError),
   };

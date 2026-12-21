@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AddressLevel } from "@/services/bahmni/address";
-import { buildAddressFieldLayout } from "./addressFieldLayout";
+import { addressSelectionPath, buildAddressFieldLayout } from "./addressFieldLayout";
 
 const eisLevels: AddressLevel[] = [
   { addressField: "country", name: "País", required: true },
@@ -15,6 +15,12 @@ const eisLevels: AddressLevel[] = [
 ];
 
 describe("EIS patient address layout", () => {
+  it("fills every parent from the native endpoint even when parents omit addressField", () => {
+    const commune = { uuid: "commune", name: "Santiago", userGeneratedId: null, parent: { uuid: "province", name: "Santiago", parent: { uuid: "region", name: "Metropolitana", parent: { uuid: "country", name: "Chile" } } } };
+    expect(addressSelectionPath(eisLevels, "cityVillage", commune)).toMatchObject({ cityVillage: { uuid: "commune" }, countyDistrict: { uuid: "province" }, stateProvince: { uuid: "region" }, country: { uuid: "country" } });
+    expect(addressSelectionPath(eisLevels, "cityVillage", commune).country?.name).toBe("Chile");
+    expect(commune.parent).not.toHaveProperty("addressField");
+  });
   it("renders all configured fields in top-down order and limits hierarchy lookup to territory", () => {
     const result = buildAddressFieldLayout(eisLevels, true, "cityVillage");
     expect(result.map(({ addressField, name }) => ({ addressField, name })))

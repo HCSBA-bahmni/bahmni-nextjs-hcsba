@@ -10,6 +10,7 @@ import { SelectButton } from "primereact/selectbutton";
 import { Tooltip } from "primereact/tooltip";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { uploadForm2ComplexFile } from "@/services/bahmni/forms";
+import { existingValueSetOptions, Form2ValueSetControl } from "./Form2ValueSetControl";
 import {
   applyKnownFormAdapters,
   buildFormObservations,
@@ -40,9 +41,10 @@ interface Props {
   observations?: Array<Record<string, unknown>>;
   translations?: Record<string, string>;
   patientUuid?: string;
+  terminologyLimit?: number;
   sectionDisplay?: { collapsed: boolean; revision: number };
   onChange(observations: Form2Observation[], valid: boolean): void;
-  onStateChange?(state: { observations: Form2Observation[]; valid: boolean; values: Form2Values }): void;
+  onStateChange?(state: { observations: Form2Observation[]; valid: boolean; values: Form2Values; revision: number }): void;
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -118,7 +120,7 @@ function ComplexMediaInput({ control, value, patientUuid, inputId, onChange }: {
   </div>;
 }
 
-export function Form2Renderer({ definition, observations = [], translations = {}, patientUuid, sectionDisplay, onChange, onStateChange }: Props) {
+export function Form2Renderer({ definition, observations = [], translations = {}, patientUuid, terminologyLimit, sectionDisplay, onChange, onStateChange }: Props) {
   const initialComments = initialFormComments(definition, observations);
   const [values, setValues] = useState<Form2Values>(() => applyKnownFormAdapters(definition, initialFormValues(definition, observations)));
   const [abnormalState, setAbnormalState] = useState<Form2AbnormalState>(() => initialFormAbnormalState(definition, observations));
@@ -126,13 +128,16 @@ export function Form2Renderer({ definition, observations = [], translations = {}
   const [openNotes, setOpenNotes] = useState<Record<string, boolean>>(() => Object.fromEntries(Object.entries(initialComments).filter(([, value]) => Boolean(value)).map(([key]) => [key, true])));
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [repeatCounts, setRepeatCounts] = useState<Record<string, number>>({});
+  const [revision, setRevision] = useState(0);
   const tooltipTargetClass = `form2-help-${definition.uuid.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   const translate = (control: Form2Control) => translations[control.label.translationKey ?? ""] || control.label.value || control.concept?.name || "Campo";
   const update = (control: Form2Control, value: unknown, key: string) => {
+    setRevision((current) => current + 1);
     setValues((current) => applyKnownFormAdapters(definition, { ...current, [key]: value }));
     if (control.properties.abnormal) setAbnormalState((current) => ({ ...current, [key]: isOutsideNormalRange(control, value) }));
   };
   const removeRepeat = (control: Form2Control, parentPath: string, index: number, repeatKey: string, count: number) => {
+    setRevision((current) => current + 1);
     const prefix = `${parentPath ? `${parentPath}/` : ""}${control.id}-${index}`;
     setValues((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== prefix && !key.startsWith(`${prefix}/`))));
     setComments((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== prefix && !key.startsWith(`${prefix}/`))));
@@ -148,8 +153,8 @@ export function Form2Renderer({ definition, observations = [], translations = {}
       return entries.every(([, value]) => !validateForm2Control(control, value).some((issue) => issue.type === "error"));
     });
     const nextObservations = buildFormObservations(definition, values, observations, abnormalState, comments);
-    onChange(nextObservations, valid); onStateChange?.({ observations: nextObservations, valid, values });
-  }, [abnormalState, comments, definition, observations, onChange, onStateChange, values]);
+    onChange(nextObservations, valid); onStateChange?.({ observations: nextObservations, valid, values, revision });
+  }, [abnormalState, comments, definition, observations, onChange, onStateChange, revision, values]);
 
   function renderLayout(controls: Form2Control[], parentPath = ""): ReactNode {
     return <div className="form2-layout">{groupForm2ControlsByRows(controls).map((row) => <div className="form2-row" data-form-row={row.row} key={`${parentPath}:${row.row}`} style={{ "--form2-columns": String(row.columns) } as CSSProperties}>
@@ -205,7 +210,8 @@ export function Form2Renderer({ definition, observations = [], translations = {}
     return <div className={`field form2-field${computed ? " form2-computed" : ""}${control.properties.sameLine ? " form2-same-line" : ""}`}>
       <div className="form2-label-row"><label htmlFor={id}>{fieldLabel}{control.properties.mandatory && <span className="form2-required"> *</span>}</label>{description && <span className={`form2-help-trigger ${tooltipTargetClass}`} tabIndex={0} role="img" aria-label={`Ayuda para ${fieldLabel}: ${description}`} data-pr-tooltip={description}><i className="pi pi-question-circle" /></span>}</div>
       <div className="form2-control-row"><div className="form2-control-input">
-        {datatype === "complex" && (control.concept.conceptHandler === "ImageUrlHandler" || control.concept.conceptHandler === "VideoUrlHandler") ? <ComplexMediaInput control={control} value={value} patientUuid={patientUuid} inputId={id} onChange={(next) => update(control, next, valueKey)} />
+        {datatype === "coded" && typeof control.properties.url === "string" && control.properties.url.trim() ? <Form2ValueSetControl key={id} id={id} label={fieldLabel} control={control} value={value} disabled={computed} className={inputClassName} limit={terminologyLimit} existing={existingValueSetOptions(observations, control.concept.uuid)} onChange={(next) => update(control, next, valueKey)} />
+          : datatype === "complex" && (control.concept.conceptHandler === "ImageUrlHandler" || control.concept.conceptHandler === "VideoUrlHandler") ? <ComplexMediaInput control={control} value={value} patientUuid={patientUuid} inputId={id} onChange={(next) => update(control, next, valueKey)} />
           : datatype === "numeric" ? <InputNumber inputId={id} inputClassName={inputClassName} value={typeof value === "number" ? value : value !== undefined && value !== "" ? Number(value) : null} disabled={computed} useGrouping={false} minFractionDigits={0} maxFractionDigits={control.concept.properties?.allowDecimal === false ? 0 : 8} onValueChange={(event) => update(control, event.value ?? "", valueKey)} />
             : codedControlStyle === "multiSelect" ? <MultiSelect inputId={id} className={inputClassName} value={Array.isArray(value) ? value : []} options={options} optionLabel="label" optionValue="value" disabled={computed} filter={options.length > 8} display="chip" onChange={(event) => update(control, event.value ?? [], valueKey)} />
               : codedControlStyle === "buttonSelect" ? <SelectButton id={id} className={`form2-coded-buttons ${inputClassName ?? ""}`} style={{ "--form2-coded-columns": codedButtonColumns } as CSSProperties} value={value ?? null} options={options} optionLabel="label" optionValue="value" disabled={computed} allowEmpty onChange={(event) => update(control, event.value ?? "", valueKey)} />
@@ -215,9 +221,9 @@ export function Form2Renderer({ definition, observations = [], translations = {}
                       : datatype === "text" ? <InputTextarea id={id} className={inputClassName} autoResize rows={2} value={String(value ?? "")} disabled={computed} onChange={(event) => update(control, event.target.value, valueKey)} />
                         : <InputText id={id} className={inputClassName} value={String(value ?? "")} disabled={computed} onChange={(event) => update(control, event.target.value, valueKey)} />}
       </div>{control.properties.notes && <Button type="button" className="form2-notes-toggle" text rounded icon={openNotes[valueKey] ? "pi pi-file-edit" : "pi pi-file-plus"} aria-label={`${openNotes[valueKey] ? "Ocultar" : "Agregar"} notas de ${fieldLabel}`} tooltip={`${openNotes[valueKey] ? "Ocultar" : "Agregar"} notas de ${fieldLabel}`} onClick={() => setOpenNotes((current) => ({ ...current, [valueKey]: !current[valueKey] }))} />}</div>
-      <div className="form2-field-meta">{normalRange && <small className="form2-range"><i className="pi pi-chart-line" /> Rango normal: {normalRange}{control.units ? ` ${control.units}` : ""}</small>}{control.properties.abnormal && <Button type="button" size="small" severity={abnormalState[valueKey] ? "danger" : "secondary"} outlined={!abnormalState[valueKey]} icon={abnormalState[valueKey] ? "pi pi-exclamation-triangle" : "pi pi-check"} label="Anormal" disabled={!value || computed} onClick={() => setAbnormalState((current) => ({ ...current, [valueKey]: !current[valueKey] }))} />}</div>
+      <div className="form2-field-meta">{normalRange && <small className="form2-range"><i className="pi pi-chart-line" /> Rango normal: {normalRange}{control.units ? ` ${control.units}` : ""}</small>}{control.properties.abnormal && <Button type="button" size="small" severity={abnormalState[valueKey] ? "danger" : "secondary"} outlined={!abnormalState[valueKey]} icon={abnormalState[valueKey] ? "pi pi-exclamation-triangle" : "pi pi-check"} label="Anormal" disabled={!value || computed} onClick={() => { setRevision((current) => current + 1); setAbnormalState((current) => ({ ...current, [valueKey]: !current[valueKey] })); }} />}</div>
       {error && <small className="field-error" role="alert">{issueMessage(error, control)}</small>}{!error && warning && <small className="field-warning" role="status">{issueMessage(warning, control)}</small>}
-      {control.properties.notes && openNotes[valueKey] && <div className="form2-notes"><label htmlFor={`${id}-notes`}>Notas</label><InputTextarea id={`${id}-notes`} autoResize rows={2} value={comments[valueKey] ?? ""} onChange={(event) => setComments((current) => ({ ...current, [valueKey]: event.target.value }))} /></div>}
+      {control.properties.notes && openNotes[valueKey] && <div className="form2-notes"><label htmlFor={`${id}-notes`}>Notas</label><InputTextarea id={`${id}-notes`} autoResize rows={2} value={comments[valueKey] ?? ""} onChange={(event) => { setRevision((current) => current + 1); setComments((current) => ({ ...current, [valueKey]: event.target.value })); }} /></div>}
     </div>;
   }
   return <><Tooltip target={`.${tooltipTargetClass}`} position="top" mouseTrack mouseTrackLeft={12} mouseTrackTop={12} showDelay={120} hideDelay={60} className="form2-help-tooltip" /><div className="form2-renderer">{renderLayout(definition.controls)}</div></>;

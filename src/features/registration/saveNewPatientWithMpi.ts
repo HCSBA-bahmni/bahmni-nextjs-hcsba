@@ -13,6 +13,7 @@ export class MissingPatientUuidError extends Error {
 interface SaveDependencies {
   localIdentityEnabled?: boolean;
   pendingReview?: boolean;
+  confirmedDocument?: { typeUuid: string; value: string };
   saveProfile(values: PatientFormValues, jumpAccepted: boolean): Promise<Record<string, unknown>>;
   saveMetadata(uuid: string, values: PatientFormValues): Promise<unknown>;
   syncMpi(uuid: string): Promise<unknown>;
@@ -30,6 +31,12 @@ export async function saveNewPatientWithMpi(
   deps: SaveDependencies,
 ): Promise<NewPatientSaveResult> {
   if (mode === "preview") throw new Error("El laboratorio MPI no permite guardar fichas clínicas.");
+  if (deps.confirmedDocument) {
+    const expected = deps.confirmedDocument;
+    const documents = [...(values.additionalIdentifiers ?? []), { identifierTypeUuid: values.identifierTypeUuid, identifier: values.identifier, voided: false }];
+    const same = documents.filter(id => !id.voided && id.identifierTypeUuid === expected.typeUuid);
+    if (same.length !== 1 || same[0]?.identifier?.trim().toUpperCase() !== expected.value) throw new Error("El NIP cambió después de verificar la identidad. Vuelva a consultar el MPI antes de guardar.");
+  }
   const currentRun = runFromForm(values, identifierTypes);
   if (mode === "integrated" && !deps.pendingReview && normalizeChileRun(currentRun ?? "") !== normalizeChileRun(confirmedRun ?? "")) {
     throw new Error("El RUN cambió después de verificar la identidad. Vuelva a consultar el MPI antes de guardar.");

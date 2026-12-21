@@ -98,6 +98,7 @@ describe("golden AngularJS/Next consultation payloads", () => {
 
   it("matches FlexibleDosingInstructions for new, revised and stopped drugs", () => {
     const draft = createConsultationDraft();
+    draft.encounterDateTime = "2026-08-03T12:00:00";
     draft.drugOrders = [{
       clientId: "drug", drug: { uuid: "drug", name: "Synthetic drug", concept: { uuid: "drug-concept", name: { name: "Synthetic concept", locale: "en" } } }, dose: 1, doseUnits: "Tablet", route: "Oral",
       frequency: "Once daily", duration: 7, durationUnits: "Days", quantity: 7, instructions: "After food", additionalInstructions: "Water",

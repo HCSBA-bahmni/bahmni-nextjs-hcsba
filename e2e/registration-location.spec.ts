@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 test("edit keeps an uncatalogued identifier, repairs its location, and reports server errors in a toast", async ({ page }) => {
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/care-policy?*", r=>r.fulfill({json:{patientUuid:"synthetic",dead:false,emergencyVisitTypeUuid:"urgent",reasonAttributeTypeUuid:"reason",canRegisterEmergency:false,guardedServices:[]}}));
+  await page.route("**/openmrs/ws/rest/v1/eisidentity/consolidations/redirect?*", route => route.fulfill({ json: {} }));
+  await page.route("**/openmrs/mpi-admission-gateway/_identity", (route) => route.fulfill({ json: { enabled: false, identifierMap: [] } }));
   let patientPayload: { patient?: { identifiers?: Array<Record<string, unknown>> } } | undefined;
   await page.setViewportSize({ width: 1366, height: 768 });
 
@@ -59,7 +62,7 @@ test("edit keeps an uncatalogued identifier, repairs its location, and reports s
 
   await saveButton.click();
 
-  expect(patientPayload?.patient?.identifiers).toEqual(expect.arrayContaining([
+  await expect.poll(() => patientPayload?.patient?.identifiers).toEqual(expect.arrayContaining([
     expect.objectContaining({ uuid: "crid-id", identifierType: "crid-type", location: "location-1" }),
   ]));
   await expect(page.locator(".p-toast")).toContainText("Revise el formulario");

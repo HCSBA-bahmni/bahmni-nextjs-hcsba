@@ -1,18 +1,23 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/router";
 import { Button } from "primereact/button";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { hasPrivilege } from "@/services/bahmni/auth";
 import { parseRegistrationConfig } from "@/config-compat/registrationConfig";
 import { AuthGuard } from "@/features/auth/AuthGuard";
 import { useAuth } from "@/features/auth/AuthContext";
 import { LegacyPatientMigrationDialog, type LegacyPatientMigrationRequest } from "@/features/registration/LegacyPatientMigrationDialog";
 import { PatientForm } from "@/features/registration/PatientForm";
+import { DeceasedPatientReadOnly } from "@/features/registration/DeceasedPatientReadOnly";
+import { usePatientCarePolicy } from "@/features/clinical/PatientDeceasedNotice";
+import { confirmedMpiDeath, mpiDeceasedStatus } from "@/services/mpi/demographics";
 import { executeRegistrationWorkflow } from "@/features/registration/executeWorkflow";
 import { existingInstitutionalIdentifier, generateInstitutionalIdentifier, migrateLegacyPrimaryIdentifier, preMpiRunAddition } from "@/features/registration/legacyPatientMigration";
 import { useRequiredPatientAttributeCatalogs } from "@/features/registration/useRequiredPatientAttributeCatalogs";
 import { useRegistrationWorkflow } from "@/features/registration/useRegistrationWorkflow";
 import { useMpiIdentityReview } from "@/features/registration/useMpiIdentityReview";
+import { MPI_DEMOGRAPHICS_HANDOFF_TTL_MS, mpiDemographicsHandoffKey, validMpiDemographicsHandoff, type MpiDemographicsHandoff } from "@/features/registration/mpiDemographicsHandoff";
 import { IdentityReviewStatus } from "@/features/registration/IdentityReviewStatus";
 import { ClinicalChartGuard } from "@/features/registration/ClinicalChartGuard";
 import { valuesForPendingReview } from "@/services/mpi/localIdentity";
@@ -36,7 +41,7 @@ export function profileToForm(profile: Record<string, unknown>, uuid: string, at
   const names = nameRows.find(n=>n.preferred===true) ?? nameRows[0] ?? {};
   const addressRows = ((person.addresses as Array<Record<string, unknown>> | undefined) ?? []).filter(a=>a.voided!==true);
   const address = addressRows.find(a=>a.preferred===true) ?? addressRows[0] ?? {};
-  const rawIdentifiers = (patient.identifiers as Array<Record<string, unknown>> | undefined) ?? [];
+  const rawIdentifiers = ((patient.identifiers as Array<Record<string, unknown>> | undefined) ?? []).filter(item => item.voided !== true);
   const identifier = rawIdentifiers.find((item) => item.preferred === true) ?? rawIdentifiers[0] ?? {};
   const additionalIdentifiers = rawIdentifiers.filter((item) => item !== identifier).flatMap((item) => {
     const identifierType = item.identifierType as { uuid?: string } | string | undefined;
@@ -49,8 +54,8 @@ export function profileToForm(profile: Record<string, unknown>, uuid: string, at
     return [{ uuid: identifierUuid, identifier: String(item.identifier ?? ""), identifierTypeUuid: typeUuid, identifierSourceUuid: source?.uuid ?? (typeof item.identifierSourceUuid === "string" ? item.identifierSourceUuid : undefined), identifierPrefix: source?.prefix ?? (typeof item.identifierPrefix === "string" ? item.identifierPrefix : undefined), locationUuid: typeof identifierLocation === "string" ? identifierLocation : identifierLocation?.uuid, metadata: metadataValues(metadata) }];
   });
   const primaryIdentifierMetadata = metadataValues(identifierMetadata.find(entry => entry.identifierUuid === identifier.uuid));
-  const rawAttributes = (person.attributes as Array<{ attributeType?: { uuid?: string; name?: string; display?: string }; value?: unknown }> | undefined) ?? [];
-  const rawRelationships = (profile.relationships as Array<Record<string, unknown>> | undefined) ?? [];
+  const rawAttributes = ((person.attributes as Array<{ attributeType?: { uuid?: string; name?: string; display?: string }; value?: unknown; voided?: boolean }> | undefined) ?? []).filter(item => item.voided !== true);
+  const rawRelationships = ((profile.relationships as Array<Record<string, unknown>> | undefined) ?? []).filter(item => item.voided !== true);
   const attributes = Object.fromEntries(rawAttributes.flatMap((item) => item.attributeType?.uuid ? [[item.attributeType.uuid, typeof item.value === "object" && item.value && "uuid" in item.value ? (item.value as { uuid: string }).uuid : item.value]] : []));
   const attributeUuids = Object.fromEntries(rawAttributes.flatMap((item) => item.attributeType?.uuid && "uuid" in item && typeof item.uuid === "string" ? [[item.attributeType.uuid, item.uuid]] : []));
   const phoneUuid = attributeTypes.find((type) => (type.name ?? type.display) === "phoneNumber")?.uuid;
@@ -59,7 +64,7 @@ export function profileToForm(profile: Record<string, unknown>, uuid: string, at
     const personA = item.personA as { uuid?: string; display?: string } | undefined;
     const personB = item.personB as { uuid?: string; display?: string } | undefined;
     const related = personA?.uuid === uuid ? personB : personA;
-    return type?.uuid && related?.uuid ? [{ relationshipTypeUuid: type.uuid, personUuid: related.uuid, personDisplay: related.display, relationshipUuid: typeof item.uuid === "string" ? item.uuid : undefined }] : [];
+    return type?.uuid && related?.uuid ? [{ relationshipTypeUuid: type.uuid, personUuid: related.uuid, personDisplay: related.display, relationshipUuid: typeof item.uuid === "string" ? item.uuid : undefined, patientIsA: personA?.uuid === uuid }] : [];
   });
   const birthtime = typeof person.birthtime === "string" && person.birthtime.includes("T") ? person.birthtime.split("T")[1]?.slice(0, 5) : undefined;
   const primaryIdentifierLocation = identifier.location as { uuid?: string } | string | undefined;
@@ -70,20 +75,26 @@ export function profileToForm(profile: Record<string, unknown>, uuid: string, at
     address1: String(address.address1 ?? ""), address2: String(address.address2 ?? ""), address3: String(address.address3 ?? ""), address4: String(address.address4 ?? ""), address5: String(address.address5 ?? ""), address6: String(address.address6 ?? ""), cityVillage: String(address.cityVillage ?? ""), countyDistrict: String(address.countyDistrict ?? ""), stateProvince: String(address.stateProvince ?? ""), country: String(address.country ?? ""), postalCode: String(address.postalCode ?? ""),
     phoneNumber: phoneUuid ? String(attributes[phoneUuid] ?? "") : "", attributes, attributeUuids, relationships, dead: Boolean(person.dead), deathDate: typeof person.deathDate === "string" ? person.deathDate.slice(0, 10) : undefined,
     image: patientImageUrl(uuid, Date.now()),
+    causeOfDeathUuid: typeof person.causeOfDeath === "string" ? person.causeOfDeath : (person.causeOfDeath as { uuid?: string } | undefined)?.uuid,
+    causeOfDeathNonCoded: typeof person.causeOfDeathNonCoded === "string" ? person.causeOfDeathNonCoded : undefined,
   };
 }
 
 export default function EditPatient() {
   const router = useRouter();
   const identityReview = useMpiIdentityReview(target => void router.push(`/registration/patient/${encodeURIComponent(target)}`));
-  const { location } = useAuth();
+  const { location, user } = useAuth();
+  const saveDisabledReason = hasPrivilege(user, "Edit Patients") ? undefined : "Tu cuenta permite consultar esta ficha. Se requiere el permiso de edición de pacientes para guardar cambios demográficos.";
   const [mpiRetrying, setMpiRetrying] = useState(false);
   const [mpiRetryError, setMpiRetryError] = useState("");
   const [mpiRecovered, setMpiRecovered] = useState(false);
   const [pendingMigration, setPendingMigration] = useState<PendingLegacyMigration>();
   const queryClient = useQueryClient();
   const uuid = typeof router.query.patientUuid === "string" ? router.query.patientUuid : "";
+  const handoffKey = mpiDemographicsHandoffKey(uuid, user?.uuid ?? "", location?.uuid ?? "");
+  const handoff = useQuery<MpiDemographicsHandoff>({ queryKey: handoffKey, queryFn: skipToken, enabled: false, gcTime: MPI_DEMOGRAPHICS_HANDOFF_TTL_MS });
   const profile = useQuery({ queryKey: ["patient", uuid], queryFn: () => getPatientProfile(uuid), enabled: Boolean(uuid) });
+  const carePolicy = usePatientCarePolicy(uuid);
   const identifiers = useQuery({ queryKey: ["identifier-types"], queryFn: getIdentifierTypes });
   const attributes = useQuery({ queryKey: ["person-attribute-types"], queryFn: getPersonAttributeTypes });
   const relationships = useQuery({ queryKey: ["relationship-types"], queryFn: getRelationshipTypes });
@@ -94,10 +105,11 @@ export default function EditPatient() {
   const requiredAttributeCatalogs = useRequiredPatientAttributeCatalogs(attributes.data ?? [], config?.mandatoryAttributeNames ?? []);
   const workflow = useRegistrationWorkflow(uuid, config);
   const queries = [profile, identifiers, attributes, descriptor];
-  const loading = queries.some((query) => query.isLoading) || identifierMetadata.isLoading || requiredAttributeCatalogs.isLoading;
+  const loading = queries.some((query) => query.isLoading) || carePolicy.isLoading || identifierMetadata.isLoading || requiredAttributeCatalogs.isLoading;
   const failed = queries.some((query) => query.isError) || requiredAttributeCatalogs.isError;
   const optionalFailure = relationships.isError || addressLevels.isError || identifierMetadata.isError;
   const initialValues = profile.data ? profileToForm(profile.data, uuid, attributes.data ?? [], identifierMetadata.data ?? []) : undefined;
+  const initialMpiIdentity = initialValues ? validMpiDemographicsHandoff(handoff.data, uuid, initialValues, identifiers.data ?? [], undefined, identityReview.identifierMap) : undefined;
   const resolveMigration = (confirmed: boolean) => {
     const pending = pendingMigration;
     setPendingMigration(undefined);
@@ -106,6 +118,44 @@ export default function EditPatient() {
   const confirmLegacyMigration = (request: LegacyPatientMigrationRequest) => new Promise<boolean>((resolve) => {
     setPendingMigration({ ...request, resolve });
   });
+
+  const mpiDeath = mpiDeceasedStatus(initialMpiIdentity?.patient);
+  const invalidateDeath = async () => {
+    await Promise.all([queryClient.invalidateQueries({ queryKey: ["patient", uuid] }), queryClient.invalidateQueries({ queryKey: ["patient-care-policy", uuid] })]);
+  };
+  const syncConfirmedDeath = async () => {
+    await syncPatientWithMpi(uuid);
+    await router.replace({ pathname: `/registration/patient/${encodeURIComponent(uuid)}`, query: { view: "readonly" } });
+  };
+  const confirmReportedDeath = async () => {
+    if (saveDisabledReason) throw new Error(saveDisabledReason);
+    // Re-read the native chart and its documents immediately before changing death status.
+    const [latest, metadata] = await Promise.all([getPatientProfile(uuid), getPatientIdentifierMetadata(uuid)]);
+    const current = profileToForm(latest, uuid, attributes.data ?? [], metadata);
+    const identity = validMpiDemographicsHandoff(handoff.data, uuid, current, identifiers.data ?? [], undefined, identityReview.identifierMap);
+    if (!identity) throw new Error("La verificación MPI expiró o cambió el documento. Consulte nuevamente la identidad.");
+    const death = confirmedMpiDeath(identity.patient, current.birthDate);
+    if (current.dead && death.deathDate && current.deathDate !== death.deathDate) throw new Error("La ficha ya tiene otro registro de fallecimiento. Solicite conciliación especializada.");
+    if (!current.dead) {
+      const values = { ...current, ...death, causeOfDeathNonCoded: current.causeOfDeathUuid || current.causeOfDeathNonCoded ? current.causeOfDeathNonCoded : "Causa no informada por MPI" } as PatientFormValues;
+      try { await savePatient(values); }
+      catch (error) {
+        // A lost/HTML response is not evidence that OpenMRS rolled back. Read before recovery.
+        const recovered = profileToForm(await getPatientProfile(uuid), uuid, attributes.data ?? [], metadata);
+        await invalidateDeath();
+        if (!recovered.dead || (death.deathDate && recovered.deathDate !== death.deathDate)) throw error;
+      }
+    }
+    const stored = profileToForm(await getPatientProfile(uuid), uuid, attributes.data ?? [], metadata);
+    if (!stored.dead || (death.deathDate && stored.deathDate !== death.deathDate)) { await invalidateDeath(); throw new Error("No se confirmó la defunción en la lectura posterior del hospital."); }
+    queryClient.removeQueries({ queryKey: handoffKey, exact: true });
+    try { await syncConfirmedDeath(); }
+    catch { await router.replace({ pathname: `/registration/patient/${encodeURIComponent(uuid)}`, query: { view: "readonly", mpi: "pending" } }); }
+    await invalidateDeath();
+  };
+  if (profile.data && initialValues && (router.query.view === "readonly" || initialValues.dead || mpiDeath.dead || carePolicy.data?.dead || carePolicy.isError)) {
+    return <AuthGuard><AppShell title="Consultar paciente"><ClinicalChartGuard patientUuid={uuid}><DeceasedPatientReadOnly values={initialValues} policy={carePolicy.data} locationUuid={workflow.visitLocationUuid} unavailable={carePolicy.isError} reportedDate={mpiDeath.date} reportedDead={mpiDeath.dead} onConfirmDeath={!saveDisabledReason && !loading && !failed && !initialValues.dead && mpiDeath.dead && !carePolicy.data?.dead && !carePolicy.isError ? confirmReportedDeath : undefined} syncPending={router.query.mpi === "pending"} onRetrySync={syncConfirmedDeath} /></ClinicalChartGuard></AppShell></AuthGuard>;
+  }
 
   return <AuthGuard><AppShell title="Editar paciente">
     <ClinicalChartGuard patientUuid={uuid}>
@@ -124,7 +174,8 @@ export default function EditPatient() {
     {failed && <p role="alert" className="error-banner">No fue posible cargar el perfil completo del paciente.</p>}
     {optionalFailure && <p role="status" className="warning-banner">Relaciones o dirección jerárquica no están disponibles temporalmente; el resto del perfil puede editarse.</p>}
     {pendingMigration && <LegacyPatientMigrationDialog request={pendingMigration} onCancel={() => resolveMigration(false)} onConfirm={() => resolveMigration(true)} />}
-    {!loading && !failed && profile.data && config && <PatientForm initial={{ ...initialValues, locationUuid: initialValues?.locationUuid ?? location?.uuid }} activeLocationUuid={location?.uuid} config={config} workflow={workflow} identifierTypes={identifiers.data ?? []} attributeTypes={attributes.data ?? []} relationshipTypes={relationships.data ?? []} addressLevels={addressLevels.data ?? []} onGenerateId={(identifierSourceName) => generateIdentifier(identifierSourceName ?? config.defaultIdentifierPrefix)} onSave={async (values, jumpAccepted, intent) => {
+    {!loading && !failed && profile.data && config && <PatientForm initial={{ ...initialValues, locationUuid: initialValues?.locationUuid ?? location?.uuid }} initialMpiIdentity={initialMpiIdentity} onMpiDemographicsHandled={() => queryClient.removeQueries({ queryKey: handoffKey, exact: true })} activeLocationUuid={location?.uuid} config={config} workflow={workflow} identifierTypes={identifiers.data ?? []} mpiIdentifierMap={identityReview.identifierMap} attributeTypes={attributes.data ?? []} relationshipTypes={relationships.data ?? []} addressLevels={addressLevels.data ?? []} onGenerateId={(identifierSourceName) => generateIdentifier(identifierSourceName ?? config.defaultIdentifierPrefix)} saveDisabledReason={saveDisabledReason} onSave={async (values, jumpAccepted, intent) => {
+      if (saveDisabledReason) throw new Error(saveDisabledReason);
       const identifierTypes = identifiers.data ?? [];
       const original = profileToForm(profile.data, uuid, attributes.data ?? [], identifierMetadata.data ?? []);
       let valuesToSave = values;
@@ -157,6 +208,7 @@ export default function EditPatient() {
       if (review === null) return;
       valuesToSave = valuesForPendingReview(valuesToSave, identifierTypes, review);
       await savePatient(valuesToSave, jumpAccepted);
+      await queryClient.invalidateQueries({ queryKey: ["patient-care-policy", uuid] });
       try { await savePatientIdentifierMetadata(uuid, valuesToSave); }
       catch {
         await queryClient.invalidateQueries({ queryKey: ["patient", uuid] });

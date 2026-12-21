@@ -125,9 +125,10 @@ export interface PatientFormValues {
   dead?: boolean;
   deathDate?: string;
   causeOfDeathUuid?: string;
+  causeOfDeathNonCoded?: string;
   attributes: Record<string, unknown>;
   attributeUuids?: Record<string, string>;
-  relationships: Array<{ relationshipTypeUuid: string; personUuid: string; personDisplay?: string; relationshipUuid?: string; voided?: boolean }>;
+  relationships: Array<{ relationshipTypeUuid: string; personUuid: string; personDisplay?: string; relationshipUuid?: string; patientIsA?: boolean; voided?: boolean }>;
   image?: string;
   biometricEnrollmentRequested?: boolean;
 }

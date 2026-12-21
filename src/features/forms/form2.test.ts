@@ -9,6 +9,19 @@ const definition = form2DefinitionSchema.parse({ name: "Registration Details", u
 ] }] });
 
 describe("typed Form 2 adapter", () => {
+  it("preserves runtime ValueSet system/code and label for single and multiple selections", () => {
+    const remote = form2DefinitionSchema.parse({ name: "Remote", uuid: "remote", version: "1", controls: [
+      { type: "obsControl", id: 1, label: "Diagnosis", properties: { url: "http://snomed.info/sct?fhir_vs=ecl/<<404684003", autoComplete: true }, concept: { uuid: "diagnosis", name: "Coded Diagnosis", datatype: "Coded", answers: [] } },
+      { type: "obsControl", id: 2, label: "Sites", properties: { url: "http://snomed.info/sct?fhir_vs=ecl/<<123", multiSelect: true }, concept: { uuid: "sites", name: "Sites", datatype: "Coded", answers: [] } },
+    ] });
+    const answer = { uuid: "http://snomed.info/sct/195967001", name: "asma" };
+    const result = buildFormObservations(remote, { "1": answer, "2": [answer] });
+    expect(result.map((observation) => observation.value)).toEqual([
+      { ...answer, codedAnswer: { uuid: answer.uuid } },
+      { ...answer, codedAnswer: { uuid: answer.uuid } },
+    ]);
+    expect(result[0]).toMatchObject({ formNamespace: "Bahmni", formFieldPath: "Remote.1/1-0" });
+  });
   it("accepts legacy OpenMRS metadata variants without discarding the form", () => {
     const parsed = form2DefinitionSchema.parse({ name: "Legacy", uuid: "legacy", controls: [{
       type: "obsControl", id: 1, label: { value: "Pressure", translationKey: null }, properties: { mandatory: "true", abnormal: "false" },

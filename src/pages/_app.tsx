@@ -1,10 +1,12 @@
 import type { AppProps } from "next/app";
 import Head from "next/head";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PrimeReactProvider } from "primereact/api";
 import { I18nextProvider } from "react-i18next";
 import { AuthProvider } from "@/features/auth/AuthContext";
+import { setDocumentLanguage } from "@/i18n/documentLanguage";
+import { getPersistedLocale } from "@/services/bahmni/auth";
 import { PatientRouteGuard } from "@/features/registration/PatientRouteGuard";
 import i18n from "@/i18n";
 import "primereact/resources/themes/lara-light-blue/theme.css";
@@ -28,6 +30,7 @@ import "@/styles/visual-system.css";
 
 export default function App({ Component, pageProps }: AppProps) {
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } }));
+  useEffect(() => { setDocumentLanguage(getPersistedLocale()); }, []);
   return <PrimeReactProvider value={{ ripple: true }}>
     <Head><title>HIS HCSBA</title><meta name="application-name" content="HIS HCSBA" /></Head>
     <QueryClientProvider client={queryClient}>

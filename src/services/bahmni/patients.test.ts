@@ -1,5 +1,28 @@
-import { describe, expect, it } from "vitest";
-import { isPatientImageDataUrl, normalizePatientSearchResult, patientImageUrl, patientSummaryFromProfile } from "./patients";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isPatientImageDataUrl, normalizePatientSearchResult, patientImageUrl, patientSummaryFromProfile, savePatient } from "./patients";
+afterEach(() => vi.unstubAllGlobals());
+
+describe("confirmed clinical save", () => {
+  it("treats an HTML 400 conversion error as an unconfirmed write without retrying", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("<html>Unable to convert object into response content</html>", { status: 400, headers: { "Content-Type": "text/html" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(savePatient({ givenName: "QA", familyName: "MPI", gender: "F", attributes: {}, relationships: [] })).rejects.toMatchObject({ status: 502, payload: { code: "PATIENT_SAVE_NOT_CONFIRMED", upstreamStatus: 400 } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  const values = { uuid: "synthetic", givenName: "QA", familyName: "MPI", gender: "F", attributes: {}, relationships: [] };
+  it.each([{ stackTrace: [], message: "SQL constraint violation" }, {}, { uuid: "another-patient" }])("rejects an unconfirmed HTTP 200 response", async body => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(savePatient(values)).rejects.toMatchObject({ status: 502, payload: { code: "PATIENT_SAVE_NOT_CONFIRMED" } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("accepts the native patient envelope and the legacy UUID response", async () => {
+    for (const body of [{ patient: { uuid: "synthetic" } }, { uuid: "synthetic" }]) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } })));
+      await expect(savePatient(values)).resolves.toEqual(body);
+    }
+  });
+});
 
 describe("patient search response", () => {
   it("normalizes the Bahmni search wire format", () => {

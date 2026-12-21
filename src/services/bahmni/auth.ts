@@ -1,4 +1,5 @@
 import Cookies from "js-cookie";
+import { setDocumentLanguage } from "@/i18n/documentLanguage";
 import { z } from "zod";
 import { locationSchema, providerSchema, sessionSchema, userSchema, type BahmniLocation, type BahmniProvider, type BahmniSession, type BahmniUser } from "@/types/bahmni";
 import { abortPendingBahmniRequests as abortPendingRequests, BahmniApiError, bahmniRequest, bahmniRequestWithResponse, basicAuthorization, queryString } from "./http";
@@ -83,6 +84,7 @@ export function clearRootSessionCookie(): void {
 export function persistLocale(locale: string): void {
   Cookies.set(LOCALE_COOKIE, locale, { path: "/", sameSite: "lax", expires: 7 });
   if (typeof window !== "undefined") window.localStorage.setItem("NG_TRANSLATE_LANG_KEY", locale);
+  setDocumentLanguage(locale);
 }
 
 export function getPersistedLocale(fallback = "es"): string {

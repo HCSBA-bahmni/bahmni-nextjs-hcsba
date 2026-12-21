@@ -23,8 +23,8 @@ export async function getVisitDetails(visitUuid: string): Promise<Visit> {
   return await bahmniRequest(`/ws/rest/v1/visit/${encodeURIComponent(visitUuid)}${queryString({ v: "custom:(uuid,visitType,startDatetime,stopDatetime,location,encounters:(uuid,encounterDatetime,provider:(uuid,display),encounterType:(uuid,display)))" })}`, { schema: visit }) as Visit;
 }
 
-export async function startVisit(patientUuid: string, visitTypeUuid: string, locationUuid: string): Promise<Visit> {
-  return await bahmniRequest("/ws/rest/v1/visit", { method: "POST", body: JSON.stringify({ patient: patientUuid, visitType: visitTypeUuid, location: locationUuid }), schema: visit }) as Visit;
+export async function startVisit(patientUuid: string, visitTypeUuid: string, locationUuid: string, emergency?: { attributeType: string; reason: string }): Promise<Visit> {
+  return await bahmniRequest("/ws/rest/v1/visit", { method: "POST", body: JSON.stringify({ patient: patientUuid, visitType: visitTypeUuid, location: locationUuid, ...(emergency ? { attributes: [{ attributeType: emergency.attributeType, value: emergency.reason }] } : {}) }), schema: visit }) as Visit;
 }
 
 export async function getVisitSummary(visitUuid: string) {
