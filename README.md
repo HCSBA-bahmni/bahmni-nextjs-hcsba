@@ -2,6 +2,10 @@
 
 Frontend HCSBA basado en Next.js 16 Pages Router. Su objetivo es sustituir completamente `bahmni-web` sin modificar OpenMRS, Bahmni Core, FHIR ni `standard-config`. La transición se realiza por módulos y conserva `JSESSIONID` y rollback por proxy hasta retirar AngularJS del runtime.
 
+## Hospitalizados
+
+La [guía de continuidad de Gestión de Hospitalizaciones](docs/hospitalizados/README.md) reúne el flujo visual, los campos de la solicitud, las brechas y el primer piloto propuesto para HCSBA.
+
 ## Desarrollo
 
 Requiere Node.js 24 LTS.

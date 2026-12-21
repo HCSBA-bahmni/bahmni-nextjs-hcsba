@@ -1,0 +1,329 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "De la solicitud al ingreso efectivo",
+    "locale": "es",
+    "quality_profile": "showcase",
+    "output": ".archify/explainer-plan-hospitalizados-20261210-145521/flujo-ingreso.html"
+  },
+  "lanes": [
+    {
+      "id": "origen",
+      "label": "1. Origen y Admisión"
+    },
+    {
+      "id": "gestion",
+      "label": "2. UGP y servicio receptor"
+    },
+    {
+      "id": "cama",
+      "label": "3. Programación y preparación"
+    },
+    {
+      "id": "ingreso",
+      "label": "4. Recepción e ingreso"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "recepcion",
+      "label": "Recibir solicitud",
+      "type": "external",
+      "lane": "origen",
+      "col": 0
+    },
+    {
+      "id": "identificado",
+      "label": "¿Paciente registrado?",
+      "type": "backend",
+      "lane": "origen",
+      "col": 1
+    },
+    {
+      "id": "registrar",
+      "label": "Registrar identidad",
+      "type": "backend",
+      "lane": "origen",
+      "col": 2
+    },
+    {
+      "id": "solicitud",
+      "label": "Solicitud y origen",
+      "type": "backend",
+      "lane": "origen",
+      "col": 3
+    },
+    {
+      "id": "antecedentes",
+      "label": "¿Datos completos?",
+      "type": "backend",
+      "lane": "origen",
+      "col": 4
+    },
+    {
+      "id": "subsanar",
+      "label": "Completar datos",
+      "type": "backend",
+      "lane": "origen",
+      "col": 5
+    },
+    {
+      "id": "ugp",
+      "label": "UGP prioriza",
+      "type": "backend",
+      "lane": "gestion",
+      "col": 0
+    },
+    {
+      "id": "acepta",
+      "label": "¿Servicio acepta?",
+      "type": "backend",
+      "lane": "gestion",
+      "col": 1
+    },
+    {
+      "id": "reorientar",
+      "label": "Reorientar",
+      "type": "backend",
+      "lane": "gestion",
+      "col": 2
+    },
+    {
+      "id": "disponibilidad",
+      "label": "¿Cama compatible?",
+      "type": "backend",
+      "lane": "gestion",
+      "col": 3
+    },
+    {
+      "id": "espera",
+      "label": "Espera de cama",
+      "type": "backend",
+      "lane": "gestion",
+      "col": 4
+    },
+    {
+      "id": "reserva",
+      "label": "Programar o reservar",
+      "type": "backend",
+      "lane": "cama",
+      "col": 3
+    },
+    {
+      "id": "preparar",
+      "label": "Preparar admisión",
+      "type": "backend",
+      "lane": "cama",
+      "col": 2
+    },
+    {
+      "id": "ingresohoy",
+      "label": "¿Ingreso hoy?",
+      "type": "backend",
+      "lane": "cama",
+      "col": 1
+    },
+    {
+      "id": "programado",
+      "label": "Programado",
+      "type": "backend",
+      "lane": "cama",
+      "col": 0
+    },
+    {
+      "id": "cancelar",
+      "label": "Cancelar solicitud",
+      "type": "backend",
+      "lane": "gestion",
+      "col": 5
+    },
+    {
+      "id": "coordinar",
+      "label": "Entrega y traslado",
+      "type": "backend",
+      "lane": "ingreso",
+      "col": 1
+    },
+    {
+      "id": "recibir",
+      "label": "Recibir paciente",
+      "type": "backend",
+      "lane": "ingreso",
+      "col": 2
+    },
+    {
+      "id": "ipd",
+      "label": "ADT, visita y cama",
+      "type": "backend",
+      "lane": "ingreso",
+      "col": 3
+    },
+    {
+      "id": "estancia",
+      "label": "Estancia clínica",
+      "type": "external",
+      "lane": "ingreso",
+      "col": 4
+    },
+    {
+      "id": "cancelar-programacion",
+      "lane": "cama",
+      "col": 0,
+      "type": "backend",
+      "label": "Cancelar solicitud",
+      "yOffset": 90
+    }
+  ],
+  "edges": [
+    {
+      "id": "recepcion-to-identificado",
+      "from": "recepcion",
+      "to": "identificado"
+    },
+    {
+      "id": "identificado-to-solicitud",
+      "from": "identificado",
+      "to": "solicitud",
+      "label": "Sí"
+    },
+    {
+      "id": "identificado-to-registrar",
+      "from": "identificado",
+      "to": "registrar",
+      "label": "No"
+    },
+    {
+      "id": "registrar-to-solicitud",
+      "from": "registrar",
+      "to": "solicitud"
+    },
+    {
+      "id": "solicitud-to-antecedentes",
+      "from": "solicitud",
+      "to": "antecedentes"
+    },
+    {
+      "id": "antecedentes-to-ugp",
+      "from": "antecedentes",
+      "to": "ugp",
+      "label": "Sí"
+    },
+    {
+      "id": "antecedentes-to-subsanar",
+      "from": "antecedentes",
+      "to": "subsanar",
+      "label": "No"
+    },
+    {
+      "id": "subsanar-to-antecedentes",
+      "from": "subsanar",
+      "to": "antecedentes",
+      "label": "Completar"
+    },
+    {
+      "id": "ugp-to-acepta",
+      "from": "ugp",
+      "to": "acepta"
+    },
+    {
+      "id": "acepta-to-disponibilidad",
+      "from": "acepta",
+      "to": "disponibilidad",
+      "label": "Sí"
+    },
+    {
+      "id": "acepta-to-reorientar",
+      "from": "acepta",
+      "to": "reorientar",
+      "label": "No"
+    },
+    {
+      "id": "reorientar-to-ugp",
+      "from": "reorientar",
+      "to": "ugp",
+      "label": "Reevaluar"
+    },
+    {
+      "id": "disponibilidad-to-reserva",
+      "from": "disponibilidad",
+      "to": "reserva",
+      "label": "Sí",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "disponibilidad-to-espera",
+      "from": "disponibilidad",
+      "to": "espera",
+      "label": "No"
+    },
+    {
+      "id": "espera-to-disponibilidad",
+      "from": "espera",
+      "to": "disponibilidad",
+      "label": "Reevaluar"
+    },
+    {
+      "id": "espera-to-cancelar",
+      "from": "espera",
+      "to": "cancelar",
+      "label": "Cancelación validada",
+      "variant": "dashed"
+    },
+    {
+      "id": "reserva-to-preparar",
+      "from": "reserva",
+      "to": "preparar"
+    },
+    {
+      "id": "preparar-to-ingresohoy",
+      "from": "preparar",
+      "to": "ingresohoy"
+    },
+    {
+      "id": "ingresohoy-to-coordinar",
+      "from": "ingresohoy",
+      "to": "coordinar",
+      "label": "Sí",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "ingresohoy-to-programado",
+      "from": "ingresohoy",
+      "to": "programado",
+      "label": "No"
+    },
+    {
+      "id": "programado-to-ingresohoy",
+      "from": "programado",
+      "to": "ingresohoy",
+      "label": "Fecha prevista"
+    },
+    {
+      "id": "programado-to-cancelar",
+      "from": "programado",
+      "to": "cancelar-programacion",
+      "label": "Cancelación validada",
+      "variant": "dashed"
+    },
+    {
+      "id": "coordinar-to-recibir",
+      "from": "coordinar",
+      "to": "recibir"
+    },
+    {
+      "id": "recibir-to-ipd",
+      "from": "recibir",
+      "to": "ipd"
+    },
+    {
+      "id": "ipd-to-estancia",
+      "from": "ipd",
+      "to": "estancia"
+    }
+  ]
+}
