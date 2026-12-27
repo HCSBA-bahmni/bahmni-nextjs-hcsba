@@ -316,7 +316,7 @@ body,
   z-index: 1;
   box-sizing: border-box;
   width: min(18rem, calc(100% - .7rem));
-  height: 6.5rem;
+  min-height: 3.45rem;
   justify-content: center;
 }
 .patient-form-steps .p-steps-title { white-space: normal; overflow-wrap: anywhere; text-align: center; }
