@@ -1,8 +1,16 @@
 import { expect, test } from "@playwright/test";
 
-// Exercises the actual locally served home extensions and the same-origin app.
+// Supplies the home configuration normally mounted by the proxy.
 // Session/user fixtures avoid modifying accounts or clinical data in shared OpenMRS.
 test.beforeEach(async ({ page }) => {
+  await page.route("**/bahmni_config/openmrs/apps/home/extension.json", route => route.fulfill({ json: {
+    registration: { label: "Registro", url: "../registration/index.html", requiredPrivilege: "app:registration" },
+    clinical: { label: "Clínico", url: "../clinical/index.html", requiredPrivilege: "app:clinical" },
+    programs: { label: "Programas", url: "../clinical/programs", requiredPrivilege: "app:clinical" },
+    appointments: { label: "Citas", url: "../../appointments", requiredPrivilege: "app:appointments" },
+    beds: { label: "Camas", url: "../bedmanagement", requiredPrivilege: "app:adt" },
+  } }));
+  await page.route("**/implementation_config/openmrs/apps/home/extension.json", route => route.fulfill({ status: 404 }));
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.route("**/openmrs/ws/**", (route) => route.fulfill({ contentType: "application/json", body: "{}" }));
   await page.route("**/openmrs/ws/rest/v1/session**", (route) => route.fulfill({ json: {

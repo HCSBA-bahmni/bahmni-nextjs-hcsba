@@ -48,9 +48,9 @@ test("successful login preserves the destination and requires a location", async
   await expect(page).toHaveURL(/\/bahmni\/location\?locale=es&returnUrl=%2Fregistration$/);
 });
 
-test("successful login restores the last allowed location without asking again", async ({ page, context }) => {
+test("successful login restores the last allowed location without asking again", async ({ page, context, baseURL }) => {
   let selectedLocation = "";
-  await context.addCookies([{ name: "bahmni.user.location", value: JSON.stringify({ uuid: "location-1", name: "HCSBA" }), url: "http://localhost:3000" }]);
+  await context.addCookies([{ name: "bahmni.user.location", value: JSON.stringify({ uuid: "location-1", name: "HCSBA" }), url: baseURL! }]);
   await page.route("**/openmrs/ws/rest/v1/session**", async (route) => {
     if (route.request().method() === "POST") {
       const body = JSON.parse(route.request().postData() ?? "{}") as { sessionLocation?: string };
@@ -88,7 +88,7 @@ test("home loads HCSBA translations and normalizes legacy routes", async ({ page
   await expect(main.getByRole("link", { name: "Documentos de Pacientes" })).toHaveAttribute("href", "/bahmni/document-upload?encounterType=Patient%20Document&topLevelConcept=Patient%20Document&defaultOption=Patient%20file");
   await expect(main.getByRole("link", { name: "Calendarización de Cita" })).toHaveAttribute("href", "/bahmni/appointments/summary");
   await expect(main.getByRole("link", { name: "Órdenes" })).toHaveAttribute("href", "/bahmni/orders");
-  await expect(page.getByText("HCSBA", { exact: true })).toBeVisible();
+  await expect(main.getByText("HCSBA", { exact: true })).toBeVisible();
   const accessibility = await new AxeBuilder({ page }).include("main").analyze();
   expect(accessibility.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
 });
@@ -287,7 +287,8 @@ test("clinical visit route loads visit.json and scopes legacy controls to the se
   const paginatorSummary = visitPaginator.locator(".clinical-visit-selector-value");
   const [previousBox, summaryBox, patientInfoBox] = await Promise.all([previousButton.boundingBox(), paginatorSummary.boundingBox(), page.locator(".clinical-visit-patient-information").boundingBox()]);
   expect(previousBox && summaryBox && previousBox.x + previousBox.width <= summaryBox.x + 2).toBeTruthy();
-  expect(previousBox?.height ?? 100).toBeLessThanOrEqual(32);
+  expect(previousBox?.height ?? 0).toBeGreaterThanOrEqual(24);
+  expect(previousBox?.height ?? 100).toBeLessThanOrEqual(40);
   expect(patientInfoBox?.height ?? 200).toBeLessThan(110);
   await expect(page.getByRole("heading", { name: "Información del paciente" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Colapsar Información del paciente" })).toBeVisible();

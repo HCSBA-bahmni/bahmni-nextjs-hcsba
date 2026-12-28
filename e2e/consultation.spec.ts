@@ -20,6 +20,7 @@ const observationForms = {
 };
 
 test("consultation renders configured boards and saves the unified legacy encounter contract", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-08-05T10:00:00.000Z"));
   test.setTimeout(120_000);
   let encounterPayload: Record<string, unknown> | undefined;
   let persistedEncounter: Record<string, unknown> | undefined;

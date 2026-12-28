@@ -15,17 +15,34 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npm run inventory:legacy:check
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+        env:
+          NEXT_PUBLIC_MPI_ADMISSION_MODE: integrated
       - run: npx playwright install --with-deps chromium firefox
       - run: npm run e2e -- --project=chromium --project=firefox
       - uses: anchore/sbom-action@v0
         with: { path: ., format: spdx-json, output-file: sbom.spdx.json }
       - uses: actions/upload-artifact@v4
         with: { name: sbom, path: sbom.spdx.json }
+      - uses: actions/checkout@v4
+        with:
+          repository: HCSBA-bahmni/openmrs-module-bahmniapps-hcsba-2024
+          ref: ee8770c6f0b23b6778ad446d42b19ccbdda87c65
+          path: .qa-dependencies/bahmniapps
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: HCSBA-bahmni/standard-config-HCSBA
+          ref: 0c4c62128fdea51c57c59eeb95f601a0289e68aa
+          path: .qa-dependencies/standard-config
+          persist-credentials: false
+      - run: npm run inventory:legacy:check
+        env:
+          LEGACY_BAHMNI_ROOT: ${{ github.workspace }}/.qa-dependencies/bahmniapps
+          HCSBA_CONFIG_ROOT: ${{ github.workspace }}/.qa-dependencies/standard-config/openmrs/apps
   container:
     needs: verify
     runs-on: ubuntu-latest
@@ -58,5 +75,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run build
+        env:
+          NEXT_PUBLIC_MPI_ADMISSION_MODE: integrated
       - run: npx playwright install msedge
       - run: npm run e2e -- --project=edge

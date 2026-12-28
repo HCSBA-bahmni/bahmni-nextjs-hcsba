@@ -273,7 +273,7 @@ export function AppointmentWorkspace({ section }: { section: AppointmentSection 
           {!loading && !failed && calendarConfig && (section === "list" || section === "waitlist") && <AppointmentTable appointments={visible} config={calendarConfig} />}
         </div>
       </div>
-      {(newAppointmentOpen || routedNewAppointmentSlot) && <Dialog visible modal={false} position="right" blockScroll={false} header={appointmentText.newAppointment} className="appointment-create-dialog" draggable={false} resizable={false} onHide={closeNewAppointment}>
+      {(newAppointmentOpen || routedNewAppointmentSlot) && <Dialog visible modal={false} position="right" blockScroll={false} header={appointmentText.newAppointment} ariaCloseIconLabel="Cerrar nueva cita" className="appointment-create-dialog" draggable={false} resizable={false} onHide={closeNewAppointment}>
         <AppointmentForm embedded initialSlot={newAppointmentSlot ?? routedNewAppointmentSlot} onCancel={closeNewAppointment} onSaved={closeNewAppointment} />
       </Dialog>}
     </>}
